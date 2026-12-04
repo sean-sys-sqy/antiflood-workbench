@@ -412,5 +412,8 @@ export const zh = {
     liveSyncTooltip: "已接入防汛指挥实时 SSE 事件流同步",
     gpsCenteredNotice: "已获取当前定位坐标。",
     gpsFallbackUsedLocation: "未获取到浏览器 GPS 权限——已定位到您标记的地图坐标，可点击「在地图上选点」微调。",
+    clearedRecededLabel: "已退水 / 排险完成",
+    aiDraftPrefix: "AI 草拟",
+    defaultGovUnit: "市防汛应急指挥中心",
   },
 } as const;

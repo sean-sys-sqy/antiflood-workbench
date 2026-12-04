@@ -152,6 +152,7 @@ export function WorkbenchApp() {
     lng: number;
   } | null>(null);
   const [pinningUserLocation, setPinningUserLocation] = useState(false);
+  const [reopenPoiAfterPin, setReopenPoiAfterPin] = useState(false);
 
   // Field incoming broadcast banner dismiss & work-order dock state
   const [fieldBannerDismissedId, setFieldBannerDismissedId] = useState<
@@ -166,7 +167,7 @@ export function WorkbenchApp() {
   const [govTitleZh, setGovTitleZh] = useState("");
   const [govMsgEn, setGovMsgEn] = useState("");
   const [govMsgZh, setGovMsgZh] = useState("");
-  const [govUnitName, setGovUnitName] = useState("Municipal Flood Command Center");
+  const [govUnitName, setGovUnitName] = useState("");
   const [govDrafting, setGovDrafting] = useState(false);
   const [govPublishing, setGovPublishing] = useState(false);
   const [govDraftMeta, setGovDraftMeta] = useState<string | null>(null);
@@ -731,7 +732,7 @@ export function WorkbenchApp() {
         message_zh: (govMsgZh || govMsgEn).trim(),
         source_role: "governance",
         audience: "all",
-        issued_by_unit: govUnitName.trim() || "Flood Command Center",
+        issued_by_unit: govUnitName.trim() || t.v021.defaultGovUnit,
       });
       setGovTitleEn("");
       setGovTitleZh("");
@@ -937,6 +938,10 @@ export function WorkbenchApp() {
                 setUserLocation(coords);
                 setPinningUserLocation(false);
                 showToast(t.citizen.locationSetToast);
+                if (reopenPoiAfterPin) {
+                  setReopenPoiAfterPin(false);
+                  setDetailOpen(true);
+                }
                 return;
               }
               setPickedCoords(coords);
@@ -1163,7 +1168,8 @@ export function WorkbenchApp() {
 
           {/* Citizen Public Safety Card (when a POI is clicked) */}
           {selectedPoi && detailOpen && (
-            <div className="hud-scroll pointer-events-auto absolute bottom-20 left-3 right-3 z-20 max-h-[calc(100%-156px)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:left-auto sm:right-3 sm:top-[68px] sm:bottom-20 sm:max-h-none sm:w-[368px]">
+            <div className="pointer-events-auto absolute bottom-[84px] left-3 right-3 z-20 flex max-h-[calc(100%-156px)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:left-auto sm:right-14 sm:top-[68px] sm:bottom-[86px] sm:max-h-none sm:w-[368px]">
+              <div className="hud-scroll flex-1 overflow-y-auto p-4">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <span
@@ -1234,6 +1240,7 @@ export function WorkbenchApp() {
                         <button
                           type="button"
                           onClick={() => {
+                            setReopenPoiAfterPin(true);
                             setDetailOpen(false);
                             setPinningUserLocation(true);
                           }}
@@ -1271,47 +1278,54 @@ export function WorkbenchApp() {
                 </div>
               )}
 
-              <div className="mt-3 flex gap-2">
-                <button
-                  type="button"
-                  aria-pressed={selectedPoi.user_vote === "confirm"}
-                  onClick={() => handleCorroborate(selectedPoi.id, "confirm")}
-                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                    selectedPoi.user_vote === "confirm"
-                      ? "border-[#c82333] bg-[#c82333] text-white shadow-xs"
-                      : "border-rose-200 bg-rose-50 text-[#991b1b] hover:bg-rose-100"
-                  }`}
-                >
-                  <ThumbsUp className="h-3.5 w-3.5" />
-                  <span className="tabular-nums">
-                    {t.citizen.confirmBtn} ({selectedPoi.confirm_count})
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={selectedPoi.user_vote === "receded"}
-                  onClick={() => handleCorroborate(selectedPoi.id, "receded")}
-                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
-                    selectedPoi.user_vote === "receded"
-                      ? "border-[#15803d] bg-[#15803d] text-white shadow-xs"
-                      : "border-emerald-200 bg-emerald-50 text-[#166534] hover:bg-emerald-100"
-                  }`}
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span className="tabular-nums">
-                    {t.citizen.recededBtn} ({selectedPoi.receded_count})
-                  </span>
-                </button>
               </div>
-              <p className="mt-1.5 text-center text-[11px] text-slate-600">
-                {t.citizen.voteHint}
-              </p>
+
+              <div className="shrink-0 border-t border-slate-200 bg-slate-50 px-4 py-3">
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={selectedPoi.user_vote === "confirm"}
+                    onClick={() => handleCorroborate(selectedPoi.id, "confirm")}
+                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                      selectedPoi.user_vote === "confirm"
+                        ? "border-[#c82333] bg-[#c82333] text-white shadow-xs"
+                        : "border-rose-200 bg-rose-50 text-[#991b1b] hover:bg-rose-100"
+                    }`}
+                  >
+                    <ThumbsUp className="h-3.5 w-3.5" />
+                    <span className="tabular-nums">
+                      {t.citizen.confirmBtn} ({selectedPoi.confirm_count})
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={selectedPoi.user_vote === "receded"}
+                    onClick={() => handleCorroborate(selectedPoi.id, "receded")}
+                    className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                      selectedPoi.user_vote === "receded"
+                        ? "border-[#15803d] bg-[#15803d] text-white shadow-xs"
+                        : "border-emerald-200 bg-emerald-50 text-[#166534] hover:bg-emerald-100"
+                    }`}
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span className="tabular-nums">
+                      {t.citizen.recededBtn} ({selectedPoi.receded_count})
+                    </span>
+                  </button>
+                </div>
+                <p className="mt-1.5 text-center text-[11px] text-slate-600">
+                  {t.citizen.voteHint}
+                </p>
+              </div>
             </div>
           )}
 
           {/* Expandable Active Floods List */}
-          {citizenListOpen && (
-            <div className="hud-scroll pointer-events-auto absolute bottom-20 left-1/2 z-20 max-h-[50vh] w-[min(420px,calc(100%-24px))] -translate-x-1/2 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-3 shadow-2xl">
+          {citizenListOpen && (() => {
+            const activePois = visiblePois.filter((p) => p.status !== "resolved");
+            const resolvedPois = visiblePois.filter((p) => p.status === "resolved");
+            return (
+            <div className="hud-scroll pointer-events-auto absolute bottom-[84px] left-1/2 z-20 max-h-[calc(100%-156px)] w-[min(420px,calc(100%-24px))] -translate-x-1/2 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-3 shadow-2xl">
               <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                 <span className="text-xs font-bold text-slate-900">
                   {t.citizen.verifiedListTitle} ({activeCitizenPoisCount})
@@ -1326,7 +1340,7 @@ export function WorkbenchApp() {
                 </button>
               </div>
               <div className="mt-2 space-y-2">
-                {visiblePois.map((poi) => (
+                {activePois.map((poi) => (
                   <button
                     key={poi.id}
                     type="button"
@@ -1357,13 +1371,52 @@ export function WorkbenchApp() {
                     </div>
                   </button>
                 ))}
+                {resolvedPois.length > 0 && (
+                  <>
+                    <div className="pt-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                      {t.v021.clearedRecededLabel} ({resolvedPois.length})
+                    </div>
+                    {resolvedPois.map((poi) => (
+                      <button
+                        key={poi.id}
+                        type="button"
+                        onClick={() => handleSelectPoi(poi)}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-left hover:bg-sky-50/60"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-700">
+                            {poi.title}
+                          </span>
+                          <span
+                            className={`shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-semibold ${
+                              LIGHT_STATUS_BADGE[poi.status]
+                            }`}
+                          >
+                            {t.status[poi.status]}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex items-center gap-3 text-[11px] text-slate-600">
+                          <span className="font-mono tabular-nums">
+                            {poi.verification?.estimated_depth_cm ??
+                              poi.reported_depth_cm}{" "}
+                            cm
+                          </span>
+                          <span>
+                            ✓ {poi.confirm_count} · ✕ {poi.receded_count}
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+                  </>
+                )}
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* Expandable All Live Announcements & Broadcasts Drawer for Citizens */}
           {citizenNoticesOpen && (
-            <div className="hud-scroll pointer-events-auto absolute bottom-20 left-1/2 z-20 max-h-[54vh] w-[min(460px,calc(100%-24px))] -translate-x-1/2 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xl">
+            <div className="hud-scroll pointer-events-auto absolute bottom-[84px] left-1/2 z-20 max-h-[calc(100%-156px)] w-[min(460px,calc(100%-24px))] -translate-x-1/2 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xl">
               <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                 <span className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
                   <Megaphone className="h-4 w-4 text-[#0369a1]" />
@@ -1439,7 +1492,7 @@ export function WorkbenchApp() {
 
           {/* Hotlines Popover */}
           {hotlinesOpen && (
-            <div className="pointer-events-auto absolute bottom-20 left-1/2 z-20 w-[min(360px,calc(100%-24px))] -translate-x-1/2 rounded-2xl border border-rose-200 bg-white p-4 shadow-2xl">
+            <div className="pointer-events-auto absolute bottom-[84px] left-1/2 z-20 w-[min(360px,calc(100%-24px))] -translate-x-1/2 rounded-2xl border border-rose-200 bg-white p-4 shadow-2xl">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-xs font-bold text-rose-800">
                   <PhoneCall className="h-4 w-4 text-rose-600" />
@@ -1474,7 +1527,7 @@ export function WorkbenchApp() {
           )}
 
           {/* Bottom-Center Civic Floating Dock */}
-          <div className="pointer-events-auto absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-slate-200 bg-white/95 p-1.5 shadow-xl backdrop-blur-xs">
+          <div className="pointer-events-auto absolute bottom-4 left-1/2 z-20 flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-200 bg-white/95 p-1.5 shadow-xl backdrop-blur-xs sm:gap-2">
             <button
               type="button"
               onClick={() => {
@@ -1483,7 +1536,7 @@ export function WorkbenchApp() {
                 setHotlinesOpen(false);
                 setReportOpen(true);
               }}
-              className="flex items-center gap-1.5 rounded-xl bg-[#0369a1] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-sky-800"
+              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0369a1] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-sky-800"
             >
               <Plus className="h-4 w-4" />
               <span>{t.citizen.reportBtn}</span>
@@ -1496,7 +1549,7 @@ export function WorkbenchApp() {
                 setCitizenNoticesOpen(false);
                 setCitizenListOpen((v) => !v);
               }}
-              className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
             >
               <List className="h-4 w-4 text-[#0369a1]" />
               <span>
@@ -1511,7 +1564,7 @@ export function WorkbenchApp() {
                 setHotlinesOpen(false);
                 setCitizenNoticesOpen((v) => !v);
               }}
-              className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#164e87] hover:bg-blue-50"
+              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold text-[#164e87] hover:bg-blue-50"
             >
               <Megaphone className="h-4 w-4" />
               <span>
@@ -1526,7 +1579,7 @@ export function WorkbenchApp() {
                 setCitizenNoticesOpen(false);
                 setHotlinesOpen((v) => !v);
               }}
-              className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50"
             >
               <PhoneCall className="h-4 w-4" />
               <span className="hidden sm:inline">{t.citizen.hotlinesBtn}</span>
@@ -1735,7 +1788,7 @@ export function WorkbenchApp() {
               </span>
             </span>
 
-            {!isLightPortal && (
+            {activeModule === "ibf" && (
               <button
                 type="button"
                 aria-label={
@@ -2359,9 +2412,9 @@ export function WorkbenchApp() {
                 </div>
               )}
 
-              {/* Bottom-Right Report Incident CTA (positioned clear of MapLibre zoom/compass controls) */}
+              {/* Bottom-Right Report Incident CTA (positioned clear of MapLibre zoom/compass controls & attribution) */}
               {!detailOpen && (
-                <div className="pointer-events-auto absolute bottom-3 right-3 z-20 flex items-center gap-2">
+                <div className="pointer-events-auto absolute bottom-9 right-3 z-20 flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setReportOpen(true)}
@@ -2375,7 +2428,8 @@ export function WorkbenchApp() {
 
               {/* Companion White AI Triage & Governance Drawer when an incident is selected */}
               {selectedPoi && detailOpen && (
-                <section className="hud-scroll pointer-events-auto absolute bottom-3 left-3 right-3 top-14 z-30 flex flex-col overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 text-slate-900 shadow-2xl sm:left-auto sm:right-3 sm:w-[392px]">
+                <section className="pointer-events-auto absolute bottom-3 left-3 right-3 top-14 z-30 flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:left-auto sm:right-3 sm:w-[392px]">
+                  <div className="hud-scroll flex-1 overflow-y-auto p-4">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div
@@ -2499,13 +2553,13 @@ export function WorkbenchApp() {
                               ? t.v02.hardExifVerified
                               : t.v02.hardExifMissing}
                           </span>
-                          {!selectedPoi.photo_url ? (
-                            <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                              {t.v021.noPhotoAttached}
-                            </span>
-                          ) : selectedPoi.verification.duplicate_detected ? (
+                          {selectedPoi.verification.duplicate_detected ? (
                             <span className="rounded bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-[#991b1b]">
                               {t.v02.hardDhashDup}
+                            </span>
+                          ) : !selectedPoi.photo_url ? (
+                            <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                              {t.v021.noPhotoAttached}
                             </span>
                           ) : (
                             <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
@@ -2564,9 +2618,10 @@ export function WorkbenchApp() {
                       </div>
                     </div>
                   )}
+                  </div>
 
-                  {/* Moderator / Field Dispatch Actions */}
-                  <div className="mt-3 space-y-2 border-t border-slate-200 pt-3">
+                  {/* Sticky Moderator / Field Dispatch Actions Footer */}
+                  <div className="shrink-0 space-y-2 border-t border-slate-200 bg-slate-50 px-4 py-3">
                     {isGov && (
                       <div className="flex items-center justify-between text-[11px] text-slate-600">
                         <span className="font-semibold">
@@ -2596,65 +2651,86 @@ export function WorkbenchApp() {
                       value={assignedUnitInput}
                       onChange={(e) => setAssignedUnitInput(e.target.value)}
                       placeholder={t.workbench.assignedUnitPlaceholder}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-[#0369a1] focus:outline-none md:text-xs"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 focus:border-[#0369a1] focus:outline-none md:text-xs"
                     />
                     <input
                       type="text"
                       value={moderatorNoteInput}
                       onChange={(e) => setModeratorNoteInput(e.target.value)}
                       placeholder={t.workbench.moderatorNotePlaceholder}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-[#0369a1] focus:outline-none md:text-xs"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 focus:border-[#0369a1] focus:outline-none md:text-xs"
                     />
 
                     <div className="grid grid-cols-2 gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleReviewAction(selectedPoi, "verified")
-                        }
-                        className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
-                          selectedPoi.status === "pending_review"
-                            ? `${brandAccentBg} text-white hover:brightness-110`
-                            : "border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-                        }`}
-                      >
-                        <ShieldCheck className="h-3.5 w-3.5" />
-                        <span>{t.workbench.actions.approve}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleReviewAction(selectedPoi, "responding")
-                        }
-                        className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
-                          selectedPoi.status === "verified"
-                            ? `${brandAccentBg} text-white hover:brightness-110`
-                            : "border border-sky-300 bg-sky-50 text-[#0369a1] hover:bg-sky-100"
-                        }`}
-                      >
-                        <Truck className="h-3.5 w-3.5" />
-                        <span>{t.workbench.actions.claim}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleReviewAction(selectedPoi, "resolved")
-                        }
-                        className="flex items-center justify-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        <span>{t.workbench.actions.resolve}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleReviewAction(selectedPoi, "rejected")
-                        }
-                        className="flex items-center justify-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-100"
-                      >
-                        <XCircle className="h-3.5 w-3.5" />
-                        <span>{t.workbench.actions.reject}</span>
-                      </button>
+                      {(isGov || role === "field_verifier") && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleReviewAction(selectedPoi, "verified")
+                          }
+                          className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                            selectedPoi.status === "pending_review"
+                              ? `${brandAccentBg} text-white hover:brightness-110`
+                              : "border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                          }`}
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          <span>{t.workbench.actions.approve}</span>
+                        </button>
+                      )}
+                      {(isGov || role === "rescue_unit") && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleReviewAction(selectedPoi, "responding")
+                          }
+                          className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                            selectedPoi.status === "verified"
+                              ? `${brandAccentBg} text-white hover:brightness-110`
+                              : "border border-sky-300 bg-sky-50 text-[#0369a1] hover:bg-sky-100"
+                          }`}
+                        >
+                          <Truck className="h-3.5 w-3.5" />
+                          <span>{t.workbench.actions.claim}</span>
+                        </button>
+                      )}
+                      {(isGov || role === "rescue_unit") && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleReviewAction(selectedPoi, "resolved")
+                          }
+                          className="flex items-center justify-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>{t.workbench.actions.resolve}</span>
+                        </button>
+                      )}
+                      {(isGov || role === "rescue_unit") &&
+                        selectedPoi.status === "responding" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleReviewAction(selectedPoi, "verified")
+                            }
+                            className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            <span>{t.v02.releasePoolBtn}</span>
+                          </button>
+                        )}
+                      {(isGov || role === "field_verifier") && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleReviewAction(selectedPoi, "rejected")
+                          }
+                          className="flex items-center justify-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-100"
+                        >
+                          <XCircle className="h-3.5 w-3.5" />
+                          <span>{t.workbench.actions.reject}</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </section>
@@ -3083,7 +3159,7 @@ export function WorkbenchApp() {
           {/* ==================== MODULE: VISRISK EXPLORER (Unified Governance Light BIPAD Style) ==================== */}
           {activeModule === "visrisk" && isGov && (
             <>
-              <aside className="hud-scroll pointer-events-auto flex max-h-[54vh] flex-col gap-3.5 overflow-y-auto border border-slate-200 bg-[#f3f4f6] p-4 text-slate-900 shadow-2xl md:absolute md:bottom-3 md:left-3 md:top-3 md:z-20 md:max-h-none md:w-[374px] md:rounded-xl">
+              <aside className="hud-scroll pointer-events-auto flex max-h-[54vh] flex-col gap-2.5 overflow-y-auto border border-slate-200 bg-[#f3f4f6] p-3.5 text-slate-900 shadow-2xl md:absolute md:bottom-3 md:left-3 md:top-3 md:z-20 md:max-h-none md:w-[374px] md:rounded-xl">
                 <div className="border-b border-slate-200 pb-3">
                   <div className="inline-flex items-center rounded bg-[#164e87] px-2 py-0.5 text-[11px] font-bold text-white">
                     VisRisk · {cityName}
@@ -3408,7 +3484,7 @@ export function WorkbenchApp() {
 
                   {govDraftMeta && (
                     <div className="mt-3 rounded-lg bg-amber-50 px-3 py-1.5 text-[11px] font-semibold text-[#92400e]">
-                      AI Draft: {govDraftMeta}
+                      {t.v021.aiDraftPrefix}: {govDraftMeta}
                     </div>
                   )}
 
@@ -3455,7 +3531,8 @@ export function WorkbenchApp() {
                           type="text"
                           value={govUnitName}
                           onChange={(e) => setGovUnitName(e.target.value)}
-                          className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-base text-slate-900 md:text-xs"
+                          placeholder={t.v021.defaultGovUnit}
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
                         />
                       </div>
                     </div>
@@ -3493,14 +3570,14 @@ export function WorkbenchApp() {
                         value={govTitleEn}
                         onChange={(e) => setGovTitleEn(e.target.value)}
                         placeholder={t.fieldDock.advisoryTitlePlaceholder}
-                        className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 md:text-xs"
+                        className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
                       />
                       <textarea
-                        rows={4}
+                        rows={5}
                         value={govMsgEn}
                         onChange={(e) => setGovMsgEn(e.target.value)}
                         placeholder={t.fieldDock.advisoryMessagePlaceholder}
-                        className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 md:text-xs"
+                        className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
                       />
                     </div>
 
@@ -3513,14 +3590,14 @@ export function WorkbenchApp() {
                         value={govTitleZh}
                         onChange={(e) => setGovTitleZh(e.target.value)}
                         placeholder="请输入中文公告标题（可由 AI 一键生成后修改）"
-                        className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 md:text-xs"
+                        className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
                       />
                       <textarea
-                        rows={4}
+                        rows={5}
                         value={govMsgZh}
                         onChange={(e) => setGovMsgZh(e.target.value)}
                         placeholder="请输入中文避险与调度正文..."
-                        className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 md:text-xs"
+                        className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
                       />
                     </div>
 
@@ -3992,7 +4069,10 @@ export function WorkbenchApp() {
               selectedPoiId={selectedPoi?.id ?? null}
               geofenceZoneId={geofenceZoneId}
               expanded={dockExpanded}
-              onExpandedChange={setDockExpanded}
+              onExpandedChange={(v) => {
+                setDockExpanded(v);
+                if (v) setDetailOpen(false);
+              }}
               onSelectPoi={handleSelectPoi}
               onReviewAction={handleReviewAction}
               onRetriage={handleRetriage}

@@ -169,6 +169,13 @@ function buildRasterFallbackStyle(
     },
   };
   const layers: maplibregl.StyleSpecification["layers"] = [
+    {
+      id: "canvas-fallback-bg",
+      type: "background",
+      paint: {
+        "background-color": theme === "dark" ? "#0f172a" : "#f1f5f9",
+      },
+    },
     { id: "raster-base-layer", type: "raster", source: "raster-base" },
   ];
   if (theme === "dark" && m.dark_reference_tiles?.length) {
@@ -228,6 +235,7 @@ export function FloodMap({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const currentThemeRef = useRef<"dark" | "light">(basemapTheme);
   const styleReadyRef = useRef(false);
+  const basemapFallbackRef = useRef(false);
   const lastFlownPoiIdRef = useRef<string | null>(null);
 
   const poisRef = useRef(pois);
@@ -595,15 +603,46 @@ export function FloodMap({
       attachFloodLayers(map);
     });
 
+    const triggerBasemapFallback = () => {
+      if (basemapFallbackRef.current) return;
+      basemapFallbackRef.current = true;
+      styleReadyRef.current = false;
+      try {
+        map.setStyle(buildRasterFallbackStyle(cityConfig, currentThemeRef.current), {
+          diff: false,
+        });
+      } catch {
+        // Ignore if map already unmounted
+      }
+    };
+
+    const styleTimeoutId = window.setTimeout(() => {
+      if (!styleReadyRef.current) {
+        triggerBasemapFallback();
+      }
+    }, 3500);
+
+    map.on("error", (ev) => {
+      if (!styleReadyRef.current) {
+        triggerBasemapFallback();
+        return;
+      }
+      const errUrl = String((ev?.error as { url?: string } | undefined)?.url || ev?.error?.message || "");
+      if (errUrl.includes("openfreemap") || errUrl.includes("styles/")) {
+        triggerBasemapFallback();
+      }
+    });
+
     map.on("mousemove", "pois-circle", (e) => {
       if (pickingModeRef.current) return;
       const feat = e.features?.[0];
       if (!feat || !popupRef.current) return;
       map.getCanvas().style.cursor = "pointer";
       const props = feat.properties || {};
+      const depthWord = langRef.current === "zh" ? "水深" : "Depth";
       const detail = isCitizenRef.current
-        ? `Depth: ${props.depth_cm ?? "-"} cm`
-        : `Depth: ${props.depth_cm ?? "-"} cm · P${props.priority_score ?? "-"}`;
+        ? `${depthWord}: ${props.depth_cm ?? "-"} cm`
+        : `${depthWord}: ${props.depth_cm ?? "-"} cm · P${props.priority_score ?? "-"}`;
       popupRef.current
         .setLngLat(e.lngLat)
         .setHTML(
@@ -631,10 +670,14 @@ export function FloodMap({
         langRef.current === "zh"
           ? props.name_zh || props.name_en
           : props.name_en || props.name_zh;
+      const commSummary =
+        langRef.current === "zh"
+          ? `户数: ${props.households ?? "-"} · 高差 HAND: ${props.hand_m ?? "-"}m · 风险分: ${props.risk_score ?? "-"}`
+          : `HH: ${props.households ?? "-"} · HAND: ${props.hand_m ?? "-"}m · Risk: ${props.risk_score ?? "-"}`;
       popupRef.current
         .setLngLat(e.lngLat)
         .setHTML(
-          `<div style="font-size:12px;line-height:1.45"><strong>${cname ?? ""}</strong><br/><span style="opacity:0.8">HH: ${props.households ?? "-"} · HAND: ${props.hand_m ?? "-"}m · Risk: ${props.risk_score ?? "-"}</span></div>`
+          `<div style="font-size:12px;line-height:1.45"><strong>${cname ?? ""}</strong><br/><span style="opacity:0.8">${commSummary}</span></div>`
         )
         .addTo(map);
     });
@@ -662,10 +705,14 @@ export function FloodMap({
         langRef.current === "zh"
           ? props.name_zh || props.name_en
           : props.name_en || props.name_zh;
+      const zoneSummary =
+        langRef.current === "zh"
+          ? `危险度: ${props.hazard_score ?? "-"} | 湿度 TWI: ${props.twi_score ?? "-"} | +${props.priority_boost ?? 0}`
+          : `Hazard: ${props.hazard_score ?? "-"} | TWI: ${props.twi_score ?? "-"} | +${props.priority_boost ?? 0}`;
       popupRef.current
         .setLngLat(e.lngLat)
         .setHTML(
-          `<div style="font-size:12px;line-height:1.45"><strong>${name}</strong><br/><span style="opacity:0.78">Hazard: ${props.hazard_score ?? "-"} | TWI: ${props.twi_score ?? "-"} | +${props.priority_boost ?? 0}</span></div>`
+          `<div style="font-size:12px;line-height:1.45"><strong>${name}</strong><br/><span style="opacity:0.78">${zoneSummary}</span></div>`
         )
         .addTo(map);
     });
@@ -708,6 +755,7 @@ export function FloodMap({
 
     mapRef.current = map;
     return () => {
+      window.clearTimeout(styleTimeoutId);
       resizeObserver.disconnect();
       popupRef.current?.remove();
       popupRef.current = null;
@@ -722,6 +770,7 @@ export function FloodMap({
     const map = mapRef.current;
     if (!map || currentThemeRef.current === basemapTheme) return;
     currentThemeRef.current = basemapTheme;
+    basemapFallbackRef.current = false;
     styleReadyRef.current = false;
     map.setStyle(resolveMapStyle(cityConfig, basemapTheme), { diff: false });
   }, [basemapTheme, cityConfig]);

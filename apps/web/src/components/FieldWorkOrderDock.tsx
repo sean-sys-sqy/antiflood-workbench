@@ -239,15 +239,37 @@ export function FieldWorkOrderDock({
   const handleOpenNotifyForZone = (
     zoneId: string | null,
     subjectLabel: string,
-    poiId: string | null = null
+    poiId: string | null = null,
+    severity: AdvisorySeverity = "warning"
   ) => {
     setAdvisoryZoneId(zoneId || "");
     setAdvisoryPoiId(poiId);
-    setAdvisorySeverity("detour");
-    setTitleEn(`${t.fieldDock.prefillTemplateTitle} ${subjectLabel}`);
-    setTitleZh(`${t.fieldDock.prefillTemplateTitleZh} ${subjectLabel}`);
-    setMessageEn(t.fieldDock.prefillTemplateBody);
-    setMessageZh(t.fieldDock.prefillTemplateBodyZh);
+    setAdvisorySeverity(severity);
+    const useDetour = severity === "detour";
+    setTitleEn(
+      useDetour
+        ? `${t.fieldDock.prefillTemplateTitle} ${subjectLabel}`
+        : `[${t.fieldDock.severities[severity]}] ${subjectLabel}`
+    );
+    setTitleZh(
+      useDetour
+        ? `${t.fieldDock.prefillTemplateTitleZh} ${subjectLabel}`
+        : `【${t.fieldDock.severities[severity]}】${subjectLabel}`
+    );
+    setMessageEn(
+      useDetour
+        ? t.fieldDock.prefillTemplateBody
+        : severity === "evacuate"
+        ? `High flood danger near ${subjectLabel}. Avoid underground garages/underpasses and relocate vehicles immediately.`
+        : `Active flood warning in ${subjectLabel}. Expect deep street ponding; follow crew barriers and avoid low-lying lanes.`
+    );
+    setMessageZh(
+      useDetour
+        ? t.fieldDock.prefillTemplateBodyZh
+        : severity === "evacuate"
+        ? `${subjectLabel} 内涝危险级别较高，请立即转移地下车库车辆，远离下穿通道与积水低洼区域。`
+        : `${subjectLabel} 已发布强积水预警，请行人及车辆按现场指引绕行，切勿冒险涉水通行。`
+    );
     setRescueTab("advisories");
     setExpanded(true);
   };
@@ -325,7 +347,7 @@ export function FieldWorkOrderDock({
               <LifeBuoy className="h-3.5 w-3.5 text-white" />
             )}
           </div>
-          <span className="hidden truncate text-xs font-bold tracking-tight lg:inline lg:max-w-[230px]">
+          <span className="hidden truncate text-xs font-bold tracking-tight lg:inline lg:max-w-[290px]">
             {isVerifier ? t.fieldDock.verifierTitle : t.fieldDock.rescueTitle}
           </span>
         </div>
@@ -743,13 +765,23 @@ export function FieldWorkOrderDock({
                             )}
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
+                                const depth =
+                                  poi.verification?.estimated_depth_cm ??
+                                  poi.reported_depth_cm;
+                                const autoSev: AdvisorySeverity =
+                                  poi.report_track === "sos_emergency" || depth >= 50
+                                    ? "evacuate"
+                                    : depth >= 25
+                                    ? "warning"
+                                    : "detour";
                                 handleOpenNotifyForZone(
                                   poi.risk_zone_id,
                                   poi.title,
-                                  poi.id
-                                )
-                              }
+                                  poi.id,
+                                  autoSev
+                                );
+                              }}
                               className="inline-flex items-center gap-1 rounded-lg bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-[#92400e] hover:bg-amber-200"
                             >
                               <Megaphone className="h-3 w-3" />
@@ -846,7 +878,12 @@ export function FieldWorkOrderDock({
                       <button
                         type="button"
                         onClick={() =>
-                          handleOpenNotifyForZone(zoneId, zName, null)
+                          handleOpenNotifyForZone(
+                            zoneId,
+                            zName,
+                            null,
+                            tier === "very_high" ? "evacuate" : "warning"
+                          )
                         }
                         className="inline-flex items-center gap-1 rounded-lg bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-[#92400e] hover:bg-amber-200"
                       >
@@ -967,31 +1004,41 @@ export function FieldWorkOrderDock({
                     </div>
                   </div>
 
-                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <input
-                      type="text"
-                      required
-                      value={activeTitleVal}
-                      onChange={(e) =>
-                        lang === "zh"
-                          ? setTitleZh(e.target.value)
-                          : setTitleEn(e.target.value)
-                      }
-                      placeholder={t.fieldDock.advisoryTitlePlaceholder}
-                      className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
-                    />
-                    <input
-                      type="text"
-                      required
-                      value={activeMsgVal}
-                      onChange={(e) =>
-                        lang === "zh"
-                          ? setMessageZh(e.target.value)
-                          : setMessageEn(e.target.value)
-                      }
-                      placeholder={t.fieldDock.advisoryMessagePlaceholder}
-                      className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
-                    />
+                  <div className="mt-2 grid grid-cols-1 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700">
+                        {t.fieldDock.advisoryTitleLabel}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={activeTitleVal}
+                        onChange={(e) =>
+                          lang === "zh"
+                            ? setTitleZh(e.target.value)
+                            : setTitleEn(e.target.value)
+                        }
+                        placeholder={t.fieldDock.advisoryTitlePlaceholder}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700">
+                        {t.fieldDock.advisoryMessageLabel}
+                      </label>
+                      <textarea
+                        rows={2}
+                        required
+                        value={activeMsgVal}
+                        onChange={(e) =>
+                          lang === "zh"
+                            ? setMessageZh(e.target.value)
+                            : setMessageEn(e.target.value)
+                        }
+                        placeholder={t.fieldDock.advisoryMessagePlaceholder}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
+                      />
+                    </div>
                   </div>
 
                   <div className="mt-2.5 flex justify-end">

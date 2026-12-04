@@ -107,8 +107,9 @@
     "exif_present": false,
     "duplicate_detected": true,
     "forensics": {
+      "anomaly": "depth_mismatch_implausible",
       "dhash_match": true,
-      "flags": ["duplicate_image_hash", "recycled_media_suspected"]
+      "flags": ["duplicate_image_hash", "recycled_media_suspected", "depth_mismatch_implausible"]
     },
     "ai_summary_en": "AI Suspect / Possible Forgery (26/100): Visual perceptual hash matches recycled media; missing EXIF and implausible 85 cm depth relative to live station gauge.",
     "ai_summary_zh": "AI 疑似伪造/旧图重传（26/100）：感知哈希命中历史汛情网图特征，无原始 EXIF 且 85 cm 水深与实测降雨明显矛盾，建议核验员直接驳回。",

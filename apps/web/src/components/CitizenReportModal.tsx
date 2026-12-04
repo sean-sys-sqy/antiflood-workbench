@@ -259,8 +259,8 @@ export function CitizenReportModal({
                 className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
                   reportTrack === "standard_flood"
                     ? isDark
-                      ? "border-sky-500 bg-sky-600 text-white"
-                      : "border-[#0284c7] bg-[#0284c7] text-white"
+                      ? "border-sky-500 bg-[#0369a1] text-white"
+                      : "border-[#0369a1] bg-[#0369a1] text-white"
                     : isDark
                     ? "border-slate-700 bg-slate-900/60 text-slate-300 hover:bg-slate-800"
                     : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
@@ -456,7 +456,7 @@ export function CitizenReportModal({
               className={`mt-1 w-full rounded-lg border px-3 py-2 text-base focus:border-sky-500 focus:outline-none sm:text-sm ${
                 isDark
                   ? "border-slate-700 bg-[var(--surface-input)] text-white placeholder:text-slate-400"
-                  : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-400"
+                  : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-500"
               }`}
             />
           </div>
@@ -474,7 +474,7 @@ export function CitizenReportModal({
               className={`mt-1 w-full rounded-lg border px-3 py-2 text-base focus:border-sky-500 focus:outline-none sm:text-sm ${
                 isDark
                   ? "border-slate-700 bg-[var(--surface-input)] text-white placeholder:text-slate-400"
-                  : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-400"
+                  : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-500"
               }`}
             />
           </div>

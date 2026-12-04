@@ -412,5 +412,8 @@ export const en = {
     liveSyncTooltip: "Real-time SSE event stream synchronized with flood command",
     gpsCenteredNotice: "GPS location captured.",
     gpsFallbackUsedLocation: "Browser GPS unavailable — using your pinned map location. Tap 'Pick on Map' to adjust.",
+    clearedRecededLabel: "Cleared / Receded",
+    aiDraftPrefix: "AI Draft",
+    defaultGovUnit: "Municipal Flood Command Center",
   },
 } as const;
