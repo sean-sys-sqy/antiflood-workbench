@@ -1,0 +1,30 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "zone_id": "example-lowland-01",
+        "name_en": "Example Lowland District",
+        "name_zh": "示例低洼片区",
+        "risk_level": "high",
+        "twi_score": 0.85,
+        "priority_boost": 25,
+        "description_en": "Replace with GEE-exported or local municipal flood-prone polygon.",
+        "description_zh": "请替换为 GEE 导出或市政历史易涝多边形区域。"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [-0.05, -0.05],
+            [0.05, -0.05],
+            [0.05, 0.05],
+            [-0.05, 0.05],
+            [-0.05, -0.05]
+          ]
+        ]
+      }
+    }
+  ]
+}

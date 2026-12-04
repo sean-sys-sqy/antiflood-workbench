@@ -1,0 +1,37 @@
+id: wuhan
+name:
+  en: Wuhan
+  zh: 武汉
+country: CN
+timezone: Asia/Shanghai
+
+map:
+  center: [114.3055, 30.5928]
+  zoom: 11.4
+  bbox: [113.70, 29.97, 115.08, 31.36]
+  basemap_tiles:
+    - https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png
+    - https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png
+    - https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png
+  attribution: "© OpenStreetMap contributors © CARTO"
+
+emergency_hotlines:
+  - label_en: Fire & Rescue
+    label_zh: 消防救援
+    number: "119"
+  - label_en: Police
+    label_zh: 报警求助
+    number: "110"
+  - label_en: Medical Emergency
+    label_zh: 急救中心
+    number: "120"
+  - label_en: Municipal Flood Hotline
+    label_zh: 市政防汛热线
+    number: "12345"
+
+rainfall_thresholds_mm_h:
+  watch: 10.0
+  warning: 25.0
+  emergency: 50.0
+
+ai_default_provider: deepseek

@@ -1,0 +1,130 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "zone_id": "wh-nanhu",
+        "name_en": "South Lake (Nanhu) Basin",
+        "name_zh": "南湖低洼片区",
+        "risk_level": "high",
+        "twi_score": 0.91,
+        "priority_boost": 30,
+        "description_en": "Historically low-lying lake-basin catchment prone to intense pluvial ponding along Luoshi South Rd and Nanhu Ave.",
+        "description_zh": "典型湖泊低洼汇水区，强降雨期间珞狮南路、南湖大道沿线易产生深积水。"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [114.318, 30.488],
+            [114.372, 30.488],
+            [114.372, 30.525],
+            [114.318, 30.525],
+            [114.318, 30.488]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "zone_id": "wh-hankou-river",
+        "name_en": "Hankou Riverside & Jianghan Lowland",
+        "name_zh": "汉口沿江江汉低洼带",
+        "risk_level": "high",
+        "twi_score": 0.87,
+        "priority_boost": 25,
+        "description_en": "Dense historic urban drainage basin near Yangtze embankment and Jiefang Ave underpasses.",
+        "description_zh": "汉口沿江与解放大道老城区密集汇水区，地下通道与立交桥涵积水风险高。"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [114.252, 30.568],
+            [114.312, 30.568],
+            [114.312, 30.608],
+            [114.252, 30.608],
+            [114.252, 30.568]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "zone_id": "wh-guanggu",
+        "name_en": "Optics Valley Guanshan Corridor",
+        "name_zh": "光谷关山渍水带",
+        "risk_level": "medium",
+        "twi_score": 0.78,
+        "priority_boost": 18,
+        "description_en": "High impervious-surface corridor along Guanshan Ave and Xiongchu Ave with rapid runoff concentration.",
+        "description_zh": "关山大道与雄楚大道高不透水率走廊，短时强降雨径流汇集迅速。"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [114.388, 30.482],
+            [114.432, 30.482],
+            [114.432, 30.518],
+            [114.388, 30.518],
+            [114.388, 30.482]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "zone_id": "wh-shahu",
+        "name_en": "Wuchang Shahu–Xudong Basin",
+        "name_zh": "武昌沙湖—徐东片区",
+        "risk_level": "medium",
+        "twi_score": 0.75,
+        "priority_boost": 15,
+        "description_en": "Urban arterial corridor around Shahu Lake and Zhongbei Rd sensitive to backwater surcharging.",
+        "description_zh": "沙湖周边及中北路—徐东主干道片区，排水顶托时易出现路面渍水。"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [114.324, 30.556],
+            [114.365, 30.556],
+            [114.365, 30.588],
+            [114.324, 30.588],
+            [114.324, 30.556]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "zone_id": "wh-sixin",
+        "name_en": "Hanyang Sixin–Moon Lake Lowland",
+        "name_zh": "汉阳四新—月湖低洼区",
+        "risk_level": "medium",
+        "twi_score": 0.72,
+        "priority_boost": 15,
+        "description_en": "Low-elevation lake network zone in Hanyang requiring drainage pump coordination during peak storms.",
+        "description_zh": "汉阳四新及月湖连通水系低洼地带，峰值暴雨期间需联动泵站抽排。"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [114.205, 30.516],
+            [114.258, 30.516],
+            [114.258, 30.548],
+            [114.205, 30.548],
+            [114.205, 30.516]
+          ]
+        ]
+      }
+    }
+  ]
+}

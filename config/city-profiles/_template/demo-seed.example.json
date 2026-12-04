@@ -1,0 +1,17 @@
+[
+  {
+    "title": "Sample Flood Report",
+    "description": "Replace with optional demonstration seed items for your target city.",
+    "latitude": 0.0,
+    "longitude": 0.0,
+    "reported_depth_cm": 30,
+    "status": "verified",
+    "reporter_name": "Demo Citizen",
+    "confirm_count": 3,
+    "receded_count": 0,
+    "ai_summary_en": "Sample verification summary in English.",
+    "ai_summary_zh": "示例中文研判摘要。",
+    "recommended_action_en": "Avoid low-lying underpasses.",
+    "recommended_action_zh": "请绕行低洼下穿通道。"
+  }
+]
