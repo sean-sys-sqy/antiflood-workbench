@@ -67,7 +67,7 @@ export function CitizenReportModal({
         });
         setErrorMsg(
           lang === "zh"
-            ? "未获取到浏览器 GPS 权限，已定位到城市中心，您可点击“在地图上选点”微调。"
+            ? "未获取到浏览器 GPS 权限，已定位到城市中心，可点击“在地图上选点”微调。"
             : "Browser GPS unavailable; centered on city map. Use 'Pick on Map' to adjust."
         );
       },
@@ -105,21 +105,22 @@ export function CitizenReportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
-      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
-        <div className="flex items-start justify-between border-b border-slate-100 px-5 py-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs">
+      <div className="hud-scroll max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[var(--border-subtle)] bg-[#0f1f33] text-slate-100 shadow-2xl">
+        <div className="flex items-start justify-between border-b border-slate-700/60 px-5 py-4">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">
+            <h2 className="text-base font-semibold text-white">
               {t.reportModal.title}
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-slate-400">
               {t.reportModal.subtitle}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Close"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
           >
             <X className="h-5 w-5" />
           </button>
@@ -127,16 +128,16 @@ export function CitizenReportModal({
 
         <form onSubmit={handleSubmit} className="space-y-4 p-5">
           {/* Emergency Disclaimer Banner */}
-          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-900">
-            <div className="flex items-center gap-1.5 font-medium">
-              <PhoneCall className="h-3.5 w-3.5 text-rose-600" />
+          <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-3.5 py-2.5 text-xs text-rose-100">
+            <div className="flex items-center gap-1.5 font-medium text-rose-200">
+              <PhoneCall className="h-3.5 w-3.5 text-rose-400" />
               <span>{t.reportModal.disclaimer}</span>
             </div>
-            <div className="mt-1.5 flex flex-wrap gap-2">
+            <div className="mt-2 flex flex-wrap gap-2">
               {profile.emergency_hotlines.map((item) => (
                 <span
                   key={item.number}
-                  className="rounded-md bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200"
+                  className="rounded-md bg-rose-900/60 px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-100 ring-1 ring-rose-400/30"
                 >
                   {lang === "zh" ? item.label_zh : item.label_en}: {item.number}
                 </span>
@@ -145,13 +146,13 @@ export function CitizenReportModal({
           </div>
 
           {/* Location Picker */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-700">
+          <div className="rounded-xl border border-slate-700/70 bg-slate-900/70 p-3">
+            <div className="flex items-center justify-between text-xs font-medium text-slate-300">
               <span className="flex items-center gap-1.5">
-                <MapPin className="h-3.5 w-3.5 text-sky-600" />
+                <MapPin className="h-3.5 w-3.5 text-[var(--accent-cyan)]" />
                 {t.reportModal.coordsLabel}
               </span>
-              <span className="font-mono text-slate-900">
+              <span className="font-mono text-[var(--accent-cyan-bright)] tabular-nums">
                 {coords.lat.toFixed(5)}, {coords.lng.toFixed(5)}
               </span>
             </div>
@@ -159,7 +160,7 @@ export function CitizenReportModal({
               <button
                 type="button"
                 onClick={handleUseGps}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
               >
                 <Crosshair className="h-3.5 w-3.5" />
                 {t.reportModal.useGps}
@@ -167,7 +168,7 @@ export function CitizenReportModal({
               <button
                 type="button"
                 onClick={onRequestMapPick}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-700"
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[var(--accent-cyan)] px-3 py-2 text-xs font-semibold text-slate-950 hover:brightness-110"
               >
                 <MapPin className="h-3.5 w-3.5" />
                 {t.reportModal.pickOnMap}
@@ -177,7 +178,7 @@ export function CitizenReportModal({
 
           {/* Title */}
           <div>
-            <label className="block text-xs font-medium text-slate-700">
+            <label className="block text-xs font-medium text-slate-300">
               {t.reportModal.fieldTitle} *
             </label>
             <input
@@ -186,13 +187,13 @@ export function CitizenReportModal({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={t.reportModal.fieldTitlePlaceholder}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-slate-700 bg-[var(--surface-input)] px-3 py-2 text-base text-white placeholder:text-slate-400 focus:border-[var(--accent-cyan)] focus:outline-none sm:text-sm"
             />
           </div>
 
           {/* Depth Presets */}
           <div>
-            <label className="block text-xs font-medium text-slate-700">
+            <label className="block text-xs font-medium text-slate-300">
               {t.reportModal.fieldDepth}
             </label>
             <div className="mt-1.5 grid grid-cols-2 gap-2">
@@ -203,8 +204,8 @@ export function CitizenReportModal({
                   onClick={() => setDepthCm(preset.value)}
                   className={`rounded-lg border px-2.5 py-2 text-left text-xs font-medium transition ${
                     depthCm === preset.value
-                      ? "border-sky-600 bg-sky-50 text-sky-900"
-                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                      ? "border-[var(--accent-cyan)] bg-sky-500/20 text-cyan-200"
+                      : "border-slate-700 bg-slate-900/60 text-slate-300 hover:bg-slate-800"
                   }`}
                 >
                   {lang === "zh" ? preset.labelZh : preset.labelEn}
@@ -215,10 +216,10 @@ export function CitizenReportModal({
 
           {/* Photo Upload */}
           <div>
-            <label className="block text-xs font-medium text-slate-700">
+            <label className="block text-xs font-medium text-slate-300">
               {t.reportModal.fieldPhoto}
             </label>
-            <label className="mt-1.5 flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-center hover:border-sky-400 hover:bg-sky-50/40">
+            <label className="mt-1.5 flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-600 bg-slate-900/60 p-4 text-center hover:border-[var(--accent-cyan)] hover:bg-slate-800/60">
               {previewUrl ? (
                 <img
                   src={previewUrl}
@@ -228,7 +229,7 @@ export function CitizenReportModal({
               ) : (
                 <>
                   <Camera className="h-6 w-6 text-slate-400" />
-                  <span className="mt-1 text-xs text-slate-500">
+                  <span className="mt-1.5 text-xs text-slate-400">
                     {t.reportModal.uploadHint}
                   </span>
                 </>
@@ -244,7 +245,7 @@ export function CitizenReportModal({
 
           {/* Description */}
           <div>
-            <label className="block text-xs font-medium text-slate-700">
+            <label className="block text-xs font-medium text-slate-300">
               {t.reportModal.fieldDesc}
             </label>
             <textarea
@@ -252,13 +253,13 @@ export function CitizenReportModal({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder={t.reportModal.fieldDescPlaceholder}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-slate-700 bg-[var(--surface-input)] px-3 py-2 text-base text-white placeholder:text-slate-400 focus:border-[var(--accent-cyan)] focus:outline-none sm:text-sm"
             />
           </div>
 
           {/* Reporter Name */}
           <div>
-            <label className="block text-xs font-medium text-slate-700">
+            <label className="block text-xs font-medium text-slate-300">
               {t.reportModal.fieldReporter}
             </label>
             <input
@@ -266,12 +267,12 @@ export function CitizenReportModal({
               value={reporterName}
               onChange={(e) => setReporterName(e.target.value)}
               placeholder={t.reportModal.fieldReporterPlaceholder}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-slate-700 bg-[var(--surface-input)] px-3 py-2 text-base text-white placeholder:text-slate-400 focus:border-[var(--accent-cyan)] focus:outline-none sm:text-sm"
             />
           </div>
 
           {errorMsg && (
-            <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <p className="rounded-lg border border-amber-500/40 bg-amber-950/60 px-3 py-2 text-xs text-amber-200">
               {errorMsg}
             </p>
           )}
@@ -280,14 +281,14 @@ export function CitizenReportModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              className="rounded-lg border border-slate-600 px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800"
             >
               {t.reportModal.cancelBtn}
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-60"
+              className="rounded-lg bg-[var(--accent-cyan)] px-4 py-2 text-sm font-semibold text-slate-950 hover:brightness-110 disabled:opacity-60"
             >
               {submitting ? t.reportModal.submitting : t.reportModal.submitBtn}
             </button>

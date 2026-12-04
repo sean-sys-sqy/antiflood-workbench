@@ -5,6 +5,13 @@ export type POIStatus =
   | "resolved"
   | "rejected";
 
+export type RiskTierKey =
+  | "very_high"
+  | "high"
+  | "medium"
+  | "low"
+  | "very_low";
+
 export interface LocalizedName {
   en: string;
   zh: string;
@@ -14,6 +21,32 @@ export interface EmergencyHotline {
   label_en: string;
   label_zh: string;
   number: string;
+}
+
+export interface ReturnPeriodImpact {
+  period_years: number;
+  exposed_households: number;
+  depth_scale: number;
+}
+
+export interface RiskStoryStep {
+  step: number;
+  zone_id: string;
+  title_en: string;
+  title_zh: string;
+  narrative_en: string;
+  narrative_zh: string;
+}
+
+export interface IbFProfile {
+  station_name_en: string;
+  station_name_zh: string;
+  overall_risk_score: number;
+  hazard_exposure: number;
+  vulnerability: number;
+  lack_of_coping_capacity: number;
+  return_period_impacts: ReturnPeriodImpact[];
+  risk_story_steps: RiskStoryStep[];
 }
 
 export interface CityProfileConfig {
@@ -26,6 +59,9 @@ export interface CityProfileConfig {
     zoom: number;
     bbox: [number, number, number, number];
     basemap_tiles: string[];
+    dark_basemap_tiles?: string[];
+    dark_reference_tiles?: string[];
+    default_theme?: "dark" | "light";
     attribution: string;
   };
   emergency_hotlines: EmergencyHotline[];
@@ -35,6 +71,7 @@ export interface CityProfileConfig {
     emergency: number;
   };
   ai_default_provider: string;
+  ibf_profile?: IbFProfile;
 }
 
 export interface CityConfigResponse {
@@ -42,6 +79,17 @@ export interface CityConfigResponse {
   risk_zones: GeoJSON.FeatureCollection;
   available_profiles: string[];
   gee_enabled: boolean;
+}
+
+export interface DailyForecastItem {
+  date: string;
+  weekday_en: string;
+  weekday_zh: string;
+  day_num: number;
+  month_en: string;
+  precipitation_sum_mm: number;
+  probability_max_pct: number | null;
+  mode: "activate" | "readiness";
 }
 
 export interface WeatherResponse {
@@ -65,6 +113,7 @@ export interface WeatherResponse {
     precipitation_mm: number;
     probability_pct: number | null;
   }>;
+  daily_next_7d?: DailyForecastItem[];
 }
 
 export interface AIVerification {
