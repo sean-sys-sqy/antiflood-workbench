@@ -86,7 +86,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Antiflood Workbench API",
-    version="0.2.1",
+    version="0.2.2",
     description="City-agnostic participatory urban flood AI workbench backend",
     lifespan=lifespan,
 )
@@ -232,7 +232,7 @@ def health_check():
     ai_cfg = load_runtime_ai_config()
     return {
         "status": "ok",
-        "version": "0.2.1",
+        "version": "0.2.2",
         "city_profile": city.id,
         "ai_provider": ai_cfg.provider,
         "gee_enabled": settings.gee_enabled,
@@ -245,7 +245,7 @@ async def stream_events():
 
     async def event_generator():
         try:
-            yield "event: connected\ndata: {\"status\":\"connected\",\"version\":\"0.2.1\"}\n\n"
+            yield "event: connected\ndata: {\"status\":\"connected\",\"version\":\"0.2.2\"}\n\n"
             while True:
                 try:
                     data = await asyncio.wait_for(queue.get(), timeout=20.0)
@@ -717,7 +717,7 @@ async def create_poi(
                 message_en=sos_msg_en,
                 message_zh=sos_msg_zh,
                 source_role="ai_auto",
-                audience="field",
+                audience="citizens_and_field",
                 issued_by_unit="AI SOS Fast-Track",
             )
         )
@@ -1137,7 +1137,12 @@ async def draft_advisory(
     poi_query = db.query(HazardPOI).filter(HazardPOI.city_id == city.id)
     all_pois = poi_query.all()
     scoped_pois = (
-        [p for p in all_pois if p.risk_zone_id == matched_zone.zone_id]
+        [
+            p
+            for p in all_pois
+            if p.risk_zone_id == matched_zone.zone_id
+            or (p.risk_zone_id or "").startswith(f"{matched_zone.zone_id}-")
+        ]
         if matched_zone
         else all_pois
     )

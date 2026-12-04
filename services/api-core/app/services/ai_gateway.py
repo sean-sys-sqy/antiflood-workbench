@@ -395,12 +395,12 @@ async def draft_advisory_with_ai(
     }.get(severity, "内涝安全广播")
 
     depth_part_en = (
-        f"Peak verified depth has reached ~{max_depth_cm} cm ({body_en}) across spots including {spots_str}."
+        f"Peak flood depth has reached ~{max_depth_cm} cm ({body_en}) across corridors including {spots_str}."
         if active_count > 0
         else "Monitoring teams remain on standby across low-lying pockets."
     )
     depth_part_zh = (
-        f"当前已核实点位最大积水约 {max_depth_cm} cm（{body_zh}），重点涉及 {spots_str}。"
+        f"最大积水深度约 {max_depth_cm} cm（{body_zh}），重点涉及片区请查看地图活跃点位。"
         if active_count > 0
         else "各低洼易涝片区监测队伍已进入值守状态。"
     )
@@ -409,12 +409,12 @@ async def draft_advisory_with_ai(
         "title_en": f"[{area_en}] {sev_en}",
         "title_zh": f"【{area_zh}】{sev_zh}",
         "message_en": (
-            f"{active_count} verified flood point(s) active and {pending_count} pending verification in {area_en} "
+            f"{active_count} active verified/responding flood spot(s) and {pending_count} pending verification in {area_en} "
             f"(live rain {precip_mm_h:.1f} mm/h, 12h peak {peak_12h_mm:.1f} mm). {depth_part_en} "
             "Avoid underpasses, stay clear of submerged manholes, and wait at least 1 hour after rain eases before passing."
         ),
         "message_zh": (
-            f"{area_zh}当前有 {active_count} 处已核实积水点、{pending_count} 处待核验上报"
+            f"{area_zh}当前共有 {active_count} 处活跃积水点（已核实或处置中）及 {pending_count} 处待核验上报"
             f"（实况降雨 {precip_mm_h:.1f} mm/h，12小时峰值 {peak_12h_mm:.1f} mm）。{depth_part_zh}"
             "请市民切勿涉水通过下穿涵洞，远离井盖与积水区域，建议雨势减弱排涝约 1 小时后再通行。"
         ),
@@ -425,9 +425,11 @@ async def draft_advisory_with_ai(
         return {
             **draft_en,
             "severity": severity,
-            "provider": cfg.provider,
-            "model": cfg.model,
-            "fallback_reason": None,
+            "provider": "rule-only",
+            "model": "deterministic-rules-v1",
+            "fallback_reason": "No API key configured; generated deterministic draft."
+            if cfg.provider != "rule-only"
+            else None,
         }
 
     prompt = (

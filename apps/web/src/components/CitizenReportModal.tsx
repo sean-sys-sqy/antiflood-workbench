@@ -11,6 +11,8 @@ import { useI18n } from "@/i18n/context";
 interface CitizenReportModalProps {
   profile: CityProfileConfig;
   coords: { lat: number; lng: number };
+  userLocation?: { lat: number; lng: number } | null;
+  hidden?: boolean;
   theme?: "light" | "dark";
   onRequestMapPick: () => void;
   onUpdateCoords: (coords: { lat: number; lng: number }) => void;
@@ -29,6 +31,8 @@ const DEPTH_PRESETS = [
 export function CitizenReportModal({
   profile,
   coords,
+  userLocation = null,
+  hidden = false,
   theme = "light",
   onRequestMapPick,
   onUpdateCoords,
@@ -75,7 +79,12 @@ export function CitizenReportModal({
 
   const handleUseGps = () => {
     if (!navigator.geolocation) {
-      setErrorMsg("Geolocation is unavailable in this browser.");
+      if (userLocation) {
+        onUpdateCoords(userLocation);
+        setErrorMsg(t.v021.gpsFallbackUsedLocation);
+      } else {
+        setErrorMsg("Geolocation is unavailable in this browser. Use 'Pick on Map' to adjust.");
+      }
       return;
     }
     navigator.geolocation.getCurrentPosition(
@@ -84,9 +93,14 @@ export function CitizenReportModal({
           lat: Number(pos.coords.latitude.toFixed(6)),
           lng: Number(pos.coords.longitude.toFixed(6)),
         });
-        setErrorMsg(null);
+        setErrorMsg(t.v021.gpsCenteredNotice);
       },
       () => {
+        if (userLocation) {
+          onUpdateCoords(userLocation);
+          setErrorMsg(t.v021.gpsFallbackUsedLocation);
+          return;
+        }
         onUpdateCoords({
           lat: profile.map.center[1],
           lng: profile.map.center[0],
@@ -97,13 +111,17 @@ export function CitizenReportModal({
             : "Browser GPS unavailable; centered on city map. Use 'Pick on Map' to adjust."
         );
       },
-      { timeout: 5000 }
+      { timeout: 4000 }
     );
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
+    if (reportTrack === "sos_emergency" && !contactPhone.trim()) {
+      setErrorMsg(t.v021.sosPhoneRequired);
+      return;
+    }
     setSubmitting(true);
     setErrorMsg(null);
 
@@ -156,7 +174,13 @@ export function CitizenReportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs">
+    <div
+      className={
+        hidden
+          ? "hidden"
+          : "fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
+      }
+    >
       <div
         className={`hud-scroll max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border shadow-2xl ${
           isDark
@@ -182,7 +206,7 @@ export function CitizenReportModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label={t.v021.close}
             className={`rounded-lg p-1.5 ${
               isDark
                 ? "text-slate-400 hover:bg-slate-800 hover:text-white"
@@ -208,16 +232,17 @@ export function CitizenReportModal({
             </div>
             <div className="mt-2 flex flex-wrap gap-2">
               {profile.emergency_hotlines.map((item) => (
-                <span
+                <a
                   key={item.number}
-                  className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                  href={`tel:${item.number}`}
+                  className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold underline-offset-2 hover:underline ${
                     isDark
                       ? "bg-rose-900/60 text-rose-100 ring-1 ring-rose-400/30"
                       : "bg-white text-rose-700 ring-1 ring-rose-200"
                   }`}
                 >
                   {lang === "zh" ? item.label_zh : item.label_en}: {item.number}
-                </span>
+                </a>
               ))}
             </div>
           </div>
@@ -273,9 +298,10 @@ export function CitizenReportModal({
                   </label>
                   <input
                     type="tel"
+                    required={reportTrack === "sos_emergency"}
                     value={contactPhone}
                     onChange={(e) => setContactPhone(e.target.value)}
-                    placeholder={t.v02.sosPhonePlaceholder}
+                    placeholder={t.v021.sosPhoneRequired}
                     className={`mt-1 w-full rounded-lg border px-3 py-1.5 text-sm focus:border-rose-500 focus:outline-none ${
                       isDark
                         ? "border-rose-400/40 bg-slate-900 text-white placeholder:text-slate-400"
@@ -318,7 +344,11 @@ export function CitizenReportModal({
               <button
                 type="button"
                 onClick={onRequestMapPick}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#0369a1] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0c4a6e]"
+                className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold ${
+                  isDark
+                    ? "border-slate-600 bg-slate-800 text-cyan-200 hover:bg-slate-700"
+                    : "border-[#0369a1]/40 bg-white text-[#0369a1] hover:bg-sky-50"
+                }`}
               >
                 <MapPin className="h-3.5 w-3.5" />
                 <span>{t.reportModal.pickOnMap}</span>
@@ -470,9 +500,17 @@ export function CitizenReportModal({
             <button
               type="submit"
               disabled={submitting}
-              className="rounded-lg bg-[#0284c7] px-4 py-2 text-sm font-semibold text-white hover:bg-sky-700 disabled:opacity-60"
+              className={`rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-60 ${
+                reportTrack === "sos_emergency"
+                  ? "bg-[#b91c1c] hover:bg-red-800"
+                  : "bg-[#0369a1] hover:bg-[#0c4a6e]"
+              }`}
             >
-              {submitting ? t.reportModal.submitting : t.reportModal.submitBtn}
+              {submitting
+                ? t.reportModal.submitting
+                : reportTrack === "sos_emergency"
+                ? t.v021.sosSubmitBtn
+                : t.reportModal.submitBtn}
             </button>
           </div>
         </form>

@@ -288,6 +288,10 @@ export interface CommunityImpactItem {
   elderly_ratio: number;
   elderly_population: number;
   basement_garages: number;
+  exposed_households: number;
+  exposed_population: number;
+  exposed_elderly: number;
+  exposed_garages: number;
   elevation_m: number;
   hand_m: number;
   twi_index: number;

@@ -153,10 +153,11 @@ export function WorkbenchApp() {
   } | null>(null);
   const [pinningUserLocation, setPinningUserLocation] = useState(false);
 
-  // Field incoming broadcast banner dismiss state
+  // Field incoming broadcast banner dismiss & work-order dock state
   const [fieldBannerDismissedId, setFieldBannerDismissedId] = useState<
     string | null
   >(null);
+  const [dockExpanded, setDockExpanded] = useState(true);
 
   // Governance AI Announcements studio state
   const [govZoneId, setGovZoneId] = useState<string>("");
@@ -341,11 +342,17 @@ export function WorkbenchApp() {
     [pois]
   );
   const rainMmNow = weather?.rain_mm ?? weather?.current_precipitation_mm ?? 0;
+  const activeForecastDay =
+    (weather?.daily_next_7d || [])[selectedForecastIndex] ?? null;
+  const effectiveEarthRainMm =
+    activeModule === "ibf" && activeForecastDay
+      ? activeForecastDay.precipitation_sum_mm
+      : rainMmNow;
 
   useEffect(() => {
     let cancelled = false;
     api
-      .getEarthImpact(returnPeriodYears, Math.round(rainMmNow * 10) / 10)
+      .getEarthImpact(returnPeriodYears, Math.round(effectiveEarthRainMm * 10) / 10)
       .then((res) => {
         if (!cancelled) setEarthImpact(res);
       })
@@ -353,7 +360,7 @@ export function WorkbenchApp() {
     return () => {
       cancelled = true;
     };
-  }, [returnPeriodYears, rainMmNow, poiSignature, earthLayers]);
+  }, [returnPeriodYears, effectiveEarthRainMm, poiSignature, earthLayers]);
 
   useEffect(() => {
     if (activeModule === "ibf" || activeModule === "visrisk") {
@@ -412,6 +419,9 @@ export function WorkbenchApp() {
     setDetailOpen(false);
     setCitizenListOpen(false);
     setHotlinesOpen(false);
+    setCitizenNoticesOpen(false);
+    setDockExpanded(true);
+    setSelectedCommunityId(null);
     if (tier === "field") {
       setRole("field_verifier");
       setIncidentScope("all");
@@ -423,10 +433,12 @@ export function WorkbenchApp() {
 
   const handleSwitchModule = useCallback((mod: ModuleKey) => {
     setActiveModule(mod);
+    setSelectedCommunityId(null);
     if (mod === "ibf" || mod === "visrisk") {
       setDetailOpen(false);
     } else if (mod === "incidents") {
       setFocusZoneId(null);
+      setDockExpanded(true);
     }
   }, []);
 
@@ -472,6 +484,9 @@ export function WorkbenchApp() {
     setAssignedUnitInput(poi.assigned_unit || "");
     setDetailOpen(true);
     setCitizenListOpen(false);
+    setCitizenNoticesOpen(false);
+    setHotlinesOpen(false);
+    setDockExpanded(false);
   }, []);
 
   const tierExposureCounts = useMemo(() => {
@@ -482,6 +497,14 @@ export function WorkbenchApp() {
       low: 0,
       very_low: 0,
     };
+    if (earthImpact?.communities) {
+      for (const c of earthImpact.communities) {
+        if (c.risk_tier in counts) {
+          counts[c.risk_tier as RiskTierKey] += c.exposed_households ?? 0;
+        }
+      }
+      return counts;
+    }
     if (!cityConfig) return counts;
     for (const feat of cityConfig.risk_zones.features) {
       const tier = (feat.properties?.risk_tier ||
@@ -493,7 +516,7 @@ export function WorkbenchApp() {
       }
     }
     return counts;
-  }, [cityConfig]);
+  }, [earthImpact, cityConfig]);
 
   const incidentKpis = useMemo(
     () => ({
@@ -587,6 +610,8 @@ export function WorkbenchApp() {
       if (wasPending && nextStatus === "verified") {
         setAdvisories(advs);
         showToast(t.fieldDock.autoBroadcastToast);
+      } else if (poi.status === "responding" && nextStatus === "verified") {
+        showToast(`${t.v021.releasedToPoolToast}: ${poi.title}`);
       } else {
         showToast(`${t.status[nextStatus]}: ${poi.title}`);
       }
@@ -655,11 +680,13 @@ export function WorkbenchApp() {
           showToast(t.citizen.locationSetToast);
         },
         () => {
+          showToast(t.v021.gpsFallbackUsedLocation);
           setPinningUserLocation(true);
         },
         { enableHighAccuracy: false, timeout: 4000 }
       );
     } else {
+      showToast(t.v021.gpsFallbackUsedLocation);
       setPinningUserLocation(true);
     }
   };
@@ -870,7 +897,14 @@ export function WorkbenchApp() {
     0
   );
 
-  const returnPeriods = ibf?.return_period_impacts || [];
+  const activeCitizenPoisCount = visiblePois.filter((p) => p.status !== "resolved").length;
+  const citizenReturnPeriods = earthImpact?.by_return_period?.map((rp) => ({
+    period_years: rp.period_years,
+    exposed_households: rp.exposed_households,
+  }));
+  const returnPeriods = citizenReturnPeriods?.length
+    ? citizenReturnPeriods
+    : (ibf?.return_period_impacts || []);
   const maxImpactHouseholds = Math.max(
     ...returnPeriods.map((r) => r.exposed_households),
     1
@@ -887,6 +921,7 @@ export function WorkbenchApp() {
           <FloodMap
             cityConfig={cityConfig}
             pois={visiblePois}
+            isCitizen
             selectedPoiId={selectedPoi?.id ?? null}
             onSelectPoi={handleSelectPoi}
             basemapTheme="light"
@@ -911,15 +946,15 @@ export function WorkbenchApp() {
           />
 
           {/* Floating Minimal Civic Top Pill */}
-          <div className="pointer-events-none absolute left-3 right-14 top-3 z-20 flex flex-wrap items-center justify-between gap-2">
-            <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white/95 px-3 py-2 shadow-md backdrop-blur-xs">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#0369a1] text-white">
+          <div className="pointer-events-none absolute left-3 right-14 top-3 z-20 flex flex-nowrap items-center justify-between gap-2">
+            <div className="pointer-events-auto flex shrink-0 items-center gap-2 rounded-2xl border border-slate-200 bg-white/95 px-2.5 py-1.5 shadow-md backdrop-blur-xs">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#0369a1] text-white">
                 <Droplets className="h-4 w-4" />
               </div>
-              <span className="text-sm font-bold text-slate-900">
+              <span className="whitespace-nowrap text-xs font-bold text-slate-900 sm:text-sm">
                 {cityName} · {t.citizen.titleSuffix}
               </span>
-              <span className="flex items-center gap-1 rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-semibold text-[#0369a1] ring-1 ring-sky-200 tabular-nums">
+              <span className="hidden items-center gap-1 whitespace-nowrap rounded-full bg-sky-50 px-2 py-0.5 text-xs font-semibold text-[#0369a1] ring-1 ring-sky-200 tabular-nums md:flex">
                 <CloudRain className="h-3.5 w-3.5" />
                 {!weather
                   ? t.weather.loading
@@ -929,31 +964,32 @@ export function WorkbenchApp() {
               </span>
             </div>
 
-            <div className="pointer-events-auto flex items-center gap-2">
+            <div className="pointer-events-auto flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto">
               <button
                 type="button"
                 onClick={handleLocateCitizen}
-                className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold shadow-sm ${
+                className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-xs font-semibold shadow-sm ${
                   userLocation
                     ? "border-[#15803d] bg-[#15803d] text-white"
                     : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                 }`}
               >
                 <LocateFixed className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{t.citizen.locateMeBtn}</span>
+                <span className="hidden lg:inline">{t.citizen.locateMeBtn}</span>
               </button>
 
               <button
                 type="button"
+                aria-pressed={showRiskZones}
                 onClick={() => setShowRiskZones((v) => !v)}
-                className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold shadow-sm ${
+                className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-xs font-semibold shadow-sm ${
                   showRiskZones
                     ? "border-sky-300 bg-sky-50 text-[#0369a1]"
                     : "border-slate-200 bg-white text-slate-700"
                 }`}
               >
                 <Layers className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{t.ibf.riskLayerToggle}</span>
+                <span className="hidden lg:inline">{t.ibf.riskLayerToggle}</span>
               </button>
 
               {offlineQueueCount > 0 && (
@@ -961,7 +997,7 @@ export function WorkbenchApp() {
                   type="button"
                   onClick={() => void handleSyncOfflineQueue()}
                   disabled={syncingOffline}
-                  className="flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs font-bold text-[#92400e] shadow-sm hover:bg-amber-100"
+                  className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-bold text-[#92400e] shadow-sm hover:bg-amber-100"
                 >
                   <CloudOff className="h-3.5 w-3.5" />
                   <span>
@@ -973,14 +1009,15 @@ export function WorkbenchApp() {
               )}
 
               <span
-                className={`hidden items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold shadow-sm sm:flex ${
+                title={t.v021.liveSyncTooltip}
+                className={`hidden shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2 py-1.5 text-[11px] font-semibold xl:flex ${
                   sseConnected
-                    ? "border-emerald-300 bg-emerald-50 text-emerald-900"
-                    : "border-slate-200 bg-white text-slate-600"
+                    ? "bg-emerald-50/90 text-emerald-900"
+                    : "bg-white/90 text-slate-600"
                 }`}
               >
                 <Radio
-                  className={`h-3.5 w-3.5 ${
+                  className={`h-3 w-3 ${
                     sseConnected ? "text-emerald-700" : "text-slate-400"
                   }`}
                 />
@@ -992,7 +1029,7 @@ export function WorkbenchApp() {
               <button
                 type="button"
                 onClick={() => setLang(lang === "en" ? "zh" : "en")}
-                className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 shadow-sm hover:bg-slate-50"
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 shadow-sm hover:bg-slate-50"
               >
                 <Globe className="h-3.5 w-3.5 text-[#0369a1]" />
                 <span>{lang === "en" ? "EN / 中文" : "中文 / EN"}</span>
@@ -1001,7 +1038,7 @@ export function WorkbenchApp() {
               <button
                 type="button"
                 onClick={() => setActiveTier(null)}
-                className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 <span>{t.roleGate.switchRole}</span>
@@ -1011,7 +1048,7 @@ export function WorkbenchApp() {
 
           {/* Picking / User Location Banner */}
           {(pickingMode || pinningUserLocation) && (
-            <div className="absolute left-1/2 top-16 z-30 flex -translate-x-1/2 items-center gap-3 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-xl">
+            <div className="absolute left-1/2 top-[68px] z-30 flex -translate-x-1/2 items-center gap-3 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-xl">
               <span>
                 {pinningUserLocation
                   ? t.citizen.pinLocationHint
@@ -1126,7 +1163,7 @@ export function WorkbenchApp() {
 
           {/* Citizen Public Safety Card (when a POI is clicked) */}
           {selectedPoi && detailOpen && (
-            <div className="pointer-events-auto absolute bottom-20 left-3 right-3 z-20 max-h-[60vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:left-auto sm:right-3 sm:top-20 sm:bottom-auto sm:max-h-[78vh] sm:w-[368px]">
+            <div className="hud-scroll pointer-events-auto absolute bottom-20 left-3 right-3 z-20 max-h-[calc(100%-156px)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:left-auto sm:right-3 sm:top-[68px] sm:bottom-20 sm:max-h-none sm:w-[368px]">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <span
@@ -1145,6 +1182,7 @@ export function WorkbenchApp() {
                 </div>
                 <button
                   type="button"
+                  aria-label={t.v021.close}
                   onClick={() => setDetailOpen(false)}
                   className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                 >
@@ -1222,7 +1260,11 @@ export function WorkbenchApp() {
                     <span>{t.citizen.aiAdviceTitle}</span>
                   </div>
                   <p className="mt-1 leading-relaxed text-slate-700">
-                    {lang === "zh"
+                    {selectedPoi.status === "resolved"
+                      ? t.v021.citizenResolvedAdvice
+                      : selectedPoi.status === "responding"
+                      ? t.v021.citizenRespondingAdvice
+                      : lang === "zh"
                       ? selectedPoi.verification.recommended_action_zh
                       : selectedPoi.verification.recommended_action_en}
                   </p>
@@ -1272,10 +1314,11 @@ export function WorkbenchApp() {
             <div className="hud-scroll pointer-events-auto absolute bottom-20 left-1/2 z-20 max-h-[50vh] w-[min(420px,calc(100%-24px))] -translate-x-1/2 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-3 shadow-2xl">
               <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                 <span className="text-xs font-bold text-slate-900">
-                  {t.citizen.verifiedListTitle} ({visiblePois.length})
+                  {t.citizen.verifiedListTitle} ({activeCitizenPoisCount})
                 </span>
                 <button
                   type="button"
+                  aria-label={t.v021.close}
                   onClick={() => setCitizenListOpen(false)}
                   className="rounded p-1 text-slate-400 hover:bg-slate-100"
                 >
@@ -1328,6 +1371,7 @@ export function WorkbenchApp() {
                 </span>
                 <button
                   type="button"
+                  aria-label={t.v021.close}
                   onClick={() => setCitizenNoticesOpen(false)}
                   className="rounded p-1 text-slate-400 hover:bg-slate-100"
                 >
@@ -1372,7 +1416,12 @@ export function WorkbenchApp() {
                             ? lang === "zh"
                               ? adv.zone_name_zh
                               : adv.zone_name_en
-                            : t.fieldDock.citywideOption}
+                            : t.fieldDock.citywideOption}{" "}
+                          ·{" "}
+                          {new Date(adv.created_at).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
                         </span>
                       </div>
                       <h4 className="mt-1.5 font-bold text-slate-900">
@@ -1398,6 +1447,7 @@ export function WorkbenchApp() {
                 </span>
                 <button
                   type="button"
+                  aria-label={t.v021.close}
                   onClick={() => setHotlinesOpen(false)}
                   className="rounded p-1 text-slate-400 hover:bg-slate-100"
                 >
@@ -1406,17 +1456,18 @@ export function WorkbenchApp() {
               </div>
               <div className="mt-2.5 grid grid-cols-2 gap-2">
                 {cityConfig.profile.emergency_hotlines.map((h) => (
-                  <div
+                  <a
                     key={h.number}
-                    className="rounded-xl bg-rose-50 p-2.5 text-xs"
+                    href={`tel:${h.number}`}
+                    className="block rounded-xl bg-rose-50 p-2.5 text-xs transition hover:bg-rose-100"
                   >
                     <div className="text-slate-600">
                       {lang === "zh" ? h.label_zh : h.label_en}
                     </div>
-                    <div className="mt-0.5 font-mono text-base font-bold text-rose-700">
+                    <div className="mt-0.5 font-mono text-base font-bold text-rose-700 underline-offset-2 hover:underline">
                       {h.number}
                     </div>
-                  </div>
+                  </a>
                 ))}
               </div>
             </div>
@@ -1440,6 +1491,7 @@ export function WorkbenchApp() {
             <button
               type="button"
               onClick={() => {
+                setDetailOpen(false);
                 setHotlinesOpen(false);
                 setCitizenNoticesOpen(false);
                 setCitizenListOpen((v) => !v);
@@ -1448,12 +1500,13 @@ export function WorkbenchApp() {
             >
               <List className="h-4 w-4 text-[#0369a1]" />
               <span>
-                {t.citizen.activeFloodsBtn} ({visiblePois.length})
+                {t.citizen.activeFloodsBtn} ({activeCitizenPoisCount})
               </span>
             </button>
             <button
               type="button"
               onClick={() => {
+                setDetailOpen(false);
                 setCitizenListOpen(false);
                 setHotlinesOpen(false);
                 setCitizenNoticesOpen((v) => !v);
@@ -1468,6 +1521,7 @@ export function WorkbenchApp() {
             <button
               type="button"
               onClick={() => {
+                setDetailOpen(false);
                 setCitizenListOpen(false);
                 setCitizenNoticesOpen(false);
                 setHotlinesOpen((v) => !v);
@@ -1481,22 +1535,27 @@ export function WorkbenchApp() {
         </div>
 
         {toast && (
-          <div className="fixed bottom-20 right-4 z-50 rounded-xl bg-slate-900 px-4 py-2 text-xs font-medium text-white shadow-lg">
+          <div className="pointer-events-none fixed left-1/2 top-16 z-50 -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-medium text-white shadow-lg">
             {toast}
           </div>
         )}
 
-        {reportOpen && (
+        {(reportOpen || pickingMode) && (
           <CitizenReportModal
             profile={cityConfig.profile}
             coords={fallbackCoords}
+            userLocation={userLocation}
+            hidden={pickingMode}
             theme="light"
             onRequestMapPick={() => {
               setReportOpen(false);
               setPickingMode(true);
             }}
             onUpdateCoords={(coords) => setPickedCoords(coords)}
-            onClose={() => setReportOpen(false)}
+            onClose={() => {
+              setReportOpen(false);
+              setPickingMode(false);
+            }}
             onCreated={async (created) => {
               setReportOpen(false);
               setPois((prev) =>
@@ -1506,8 +1565,16 @@ export function WorkbenchApp() {
                     : [created, ...prev]
                   : [created, ...prev]
               );
-              const logs = await api.listAuditLogs();
+              const [logs, advs] = await Promise.all([
+                api.listAuditLogs(),
+                created.report_track === "sos_emergency"
+                  ? api.listAdvisories()
+                  : Promise.resolve(advisories),
+              ]);
               setAuditLogs(logs);
+              if (created.report_track === "sos_emergency") {
+                setAdvisories(advs);
+              }
               showToast(
                 created.clustered_into_existing
                   ? t.v02.clusteredSuccessToast
@@ -1629,8 +1696,12 @@ export function WorkbenchApp() {
             <select
               aria-label={t.v021.geofenceLabel}
               value={geofenceZoneId}
-              onChange={(e) => setGeofenceZoneId(e.target.value)}
-              className="hidden max-w-[190px] rounded-lg bg-white/15 px-2 py-1 text-xs font-semibold text-white focus:outline-none md:block"
+              onChange={(e) => {
+                const nextZone = e.target.value;
+                setGeofenceZoneId(nextZone);
+                setFocusZoneId(nextZone || null);
+              }}
+              className="hidden max-w-[205px] shrink-0 rounded-lg bg-white/15 px-2 py-1 text-xs font-semibold text-white focus:outline-none md:block"
             >
               <option value="" className="text-slate-900">
                 {t.v021.geofenceLabel}: {t.v021.geofenceAll}
@@ -1650,7 +1721,10 @@ export function WorkbenchApp() {
             </select>
             )}
 
-            <span className="hidden items-center gap-1.5 rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold text-white md:flex">
+            <span
+              title={t.v021.liveSyncTooltip}
+              className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold text-white md:flex"
+            >
               <span
                 className={`h-2 w-2 rounded-full ${
                   sseConnected ? "bg-emerald-400" : "bg-amber-300"
@@ -1661,24 +1735,32 @@ export function WorkbenchApp() {
               </span>
             </span>
 
-            <button
-              type="button"
-              onClick={() =>
-                setBasemapTheme((m) => (m === "dark" ? "light" : "dark"))
-              }
-              className="hidden items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold text-white hover:bg-white/25 sm:flex"
-            >
-              {basemapTheme === "dark" ? (
-                <Sun className="h-3.5 w-3.5 text-amber-300" />
-              ) : (
-                <Moon className="h-3.5 w-3.5 text-cyan-200" />
-              )}
-              <span className="hidden lg:inline">
-                {basemapTheme === "dark"
-                  ? t.header.themeLight
-                  : t.header.themeDark}
-              </span>
-            </button>
+            {!isLightPortal && (
+              <button
+                type="button"
+                aria-label={
+                  basemapTheme === "dark" ? t.header.themeLight : t.header.themeDark
+                }
+                title={
+                  basemapTheme === "dark" ? t.header.themeLight : t.header.themeDark
+                }
+                onClick={() =>
+                  setBasemapTheme((m) => (m === "dark" ? "light" : "dark"))
+                }
+                className="hidden items-center gap-1 whitespace-nowrap rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold text-white hover:bg-white/25 sm:flex"
+              >
+                {basemapTheme === "dark" ? (
+                  <Sun className="h-3.5 w-3.5 text-amber-300" />
+                ) : (
+                  <Moon className="h-3.5 w-3.5 text-cyan-200" />
+                )}
+                <span className="hidden lg:inline">
+                  {basemapTheme === "dark"
+                    ? t.header.themeLight
+                    : t.header.themeDark}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -1982,6 +2064,7 @@ export function WorkbenchApp() {
             <FloodMap
             cityConfig={cityConfig}
             pois={visiblePois}
+            isCitizen
             selectedPoiId={selectedPoi?.id ?? null}
             onSelectPoi={handleSelectPoi}
             basemapTheme={basemapTheme}
@@ -2013,7 +2096,7 @@ export function WorkbenchApp() {
           />
 
           {selectedCommunity && (
-            <div className="pointer-events-auto absolute bottom-24 left-3 z-30 w-[300px] rounded-xl border border-slate-200 bg-white p-3.5 text-slate-900 shadow-2xl">
+            <div className="pointer-events-auto absolute bottom-14 right-3 z-30 w-[300px] rounded-xl border border-slate-200 bg-white p-3.5 text-slate-900 shadow-2xl">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
@@ -2093,109 +2176,116 @@ export function WorkbenchApp() {
           {/* BIPAD Light Map Floating Controls (`incidents` mode) */}
           {isLightPortal && (
             <>
-              {/* Top-Center White Map Utility Toolbar (matching image_yCQcYIb.png) */}
-              <div className="pointer-events-auto absolute left-1/2 top-3 z-20 hidden -translate-x-1/2 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 shadow-md sm:flex">
-                <button
-                  type="button"
-                  onClick={() => setShowRiskZones((v) => !v)}
-                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold ${
-                    showRiskZones
-                      ? isGov
-                        ? "bg-rose-50 text-[#b91c1c] ring-1 ring-rose-200"
-                        : "bg-teal-50 text-[#0f5156] ring-1 ring-teal-200"
-                      : "text-slate-600 hover:bg-slate-100"
-                  }`}
-                >
-                  <Layers className="h-3.5 w-3.5" />
-                  <span>{t.ibf.riskLayerToggle}</span>
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={showCommunities}
-                  onClick={() => setShowCommunities((v) => !v)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
-                    showCommunities
-                      ? "bg-slate-900 text-white"
-                      : "text-slate-700 hover:bg-slate-100"
-                  }`}
-                >
-                  {t.v021.communitiesLayer}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={showPopGrid}
-                  onClick={() => setShowPopGrid((v) => !v)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
-                    showPopGrid
-                      ? "bg-slate-900 text-white"
-                      : "text-slate-700 hover:bg-slate-100"
-                  }`}
-                >
-                  {t.v021.popGridLayer}
-                </button>
-                <div className="h-4 w-px bg-slate-200" />
-                <button
-                  type="button"
-                  onClick={() =>
-                    setBasemapTheme((m) => (m === "light" ? "dark" : "light"))
-                  }
-                  className="flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                >
-                  {basemapTheme === "light" ? (
-                    <Moon className="h-3.5 w-3.5" />
-                  ) : (
-                    <Sun className="h-3.5 w-3.5 text-amber-500" />
-                  )}
-                  <span>
-                    {basemapTheme === "light"
-                      ? t.header.themeDark
-                      : t.header.themeLight}
-                  </span>
-                </button>
-                <div className="h-4 w-px bg-slate-200" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFocusZoneId(null);
-                    setResetViewSignal((n) => n + 1);
-                  }}
-                  className="flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                >
-                  <MapPin className="h-3.5 w-3.5" />
-                  <span>{t.bipad.fitCity}</span>
-                </button>
-                <div className="h-4 w-px bg-slate-200" />
-                <button
-                  type="button"
-                  onClick={() => loadAll()}
-                  className="flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  <span>{t.bipad.refresh}</span>
-                </button>
-              </div>
-
-              {/* Top-Right Always-Visible EN / 中文 + Switch Role Pills (in Governance Incident Mode) */}
-              {isGov && (
-                <div className="pointer-events-auto absolute right-14 top-3 z-20 flex items-center gap-2">
+              {/* Non-overlapping Top Map Utility Bar + Gov EN/Switch Controls */}
+              <div className="pointer-events-none absolute left-3 right-12 top-3 z-20 flex flex-wrap items-center justify-between gap-2">
+                <div className="pointer-events-auto hidden items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 shadow-md sm:flex">
                   <button
                     type="button"
-                    onClick={() => setLang(lang === "en" ? "zh" : "en")}
-                    className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 shadow-md hover:bg-slate-50"
+                    aria-pressed={showRiskZones}
+                    onClick={() => setShowRiskZones((v) => !v)}
+                    className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-xs font-semibold ${
+                      showRiskZones
+                        ? isGov
+                          ? "bg-rose-50 text-[#b91c1c] ring-1 ring-rose-200"
+                          : "bg-teal-50 text-[#0f5156] ring-1 ring-teal-200"
+                        : "text-slate-600 hover:bg-slate-100"
+                    }`}
                   >
-                    <Globe className="h-3.5 w-3.5 text-[#164e87]" />
-                    <span>{lang === "en" ? "EN / 中文" : "中文 / EN"}</span>
+                    <Layers className="h-3.5 w-3.5" />
+                    <span>{t.ibf.riskLayerToggle}</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActiveTier(null)}
-                    className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 shadow-md hover:bg-slate-50"
+                    aria-pressed={showCommunities}
+                    onClick={() => setShowCommunities((v) => !v)}
+                    className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-xs font-semibold ${
+                      showCommunities
+                        ? "bg-slate-900 text-white"
+                        : "text-slate-700 hover:bg-slate-100"
+                    }`}
                   >
-                    <LogOut className="h-3.5 w-3.5 text-[#c82333]" />
-                    <span>{t.roleGate.switchRole}</span>
+                    {t.v021.communitiesLayer}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={showPopGrid}
+                    onClick={() => setShowPopGrid((v) => !v)}
+                    className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-xs font-semibold ${
+                      showPopGrid
+                        ? "bg-slate-900 text-white"
+                        : "text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    {t.v021.popGridLayer}
+                  </button>
+                  <div className="h-4 w-px bg-slate-200" />
+                  <button
+                    type="button"
+                    aria-pressed={basemapTheme === "dark"}
+                    onClick={() =>
+                      setBasemapTheme((m) => (m === "light" ? "dark" : "light"))
+                    }
+                    className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium ${
+                      basemapTheme === "dark"
+                        ? "bg-slate-900 text-white"
+                        : "text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    {basemapTheme === "light" ? (
+                      <Moon className="h-3.5 w-3.5" />
+                    ) : (
+                      <Sun className="h-3.5 w-3.5 text-amber-500" />
+                    )}
+                    <span>
+                      {basemapTheme === "light"
+                        ? t.header.themeDark
+                        : t.header.themeLight}
+                    </span>
+                  </button>
+                  <div className="h-4 w-px bg-slate-200" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFocusZoneId(null);
+                      setResetViewSignal((n) => n + 1);
+                    }}
+                    className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    <MapPin className="h-3.5 w-3.5" />
+                    <span>{t.bipad.fitCity}</span>
+                  </button>
+                  <div className="h-4 w-px bg-slate-200" />
+                  <button
+                    type="button"
+                    onClick={() => loadAll()}
+                    className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>{t.bipad.refresh}</span>
                   </button>
                 </div>
-              )}
+
+                {isGov && (
+                  <div className="pointer-events-auto ml-auto flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setLang(lang === "en" ? "zh" : "en")}
+                      className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 shadow-md hover:bg-slate-50"
+                    >
+                      <Globe className="h-3.5 w-3.5 text-[#164e87]" />
+                      <span>{lang === "en" ? "EN / 中文" : "中文 / EN"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTier(null)}
+                      className="flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 shadow-md hover:bg-slate-50"
+                    >
+                      <LogOut className="h-3.5 w-3.5 text-[#c82333]" />
+                      <span>{t.roleGate.switchRole}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
 
               {/* Incoming Live Broadcast Bar for Field Collaborator (Bidirectional Awareness) */}
               {!isGov &&
@@ -2242,34 +2332,36 @@ export function WorkbenchApp() {
                   );
                 })()}
 
-              {/* Bottom-Left Floating White Hazards Legend (matching image_yCQcYIb.png) */}
-              <div className="pointer-events-auto absolute bottom-3 left-3 z-20 hidden rounded-lg border border-slate-200 bg-white/95 px-3.5 py-2.5 text-xs text-slate-800 shadow-md md:block">
-                <div className="font-bold text-slate-900">
-                  {t.bipad.legendTitle}
+              {/* Bottom-Left Floating White Hazards Legend (kept hidden when Field dock + broadcast occupy short height) */}
+              {(isGov || !dockExpanded) && (
+                <div className="pointer-events-auto absolute bottom-3 left-3 z-20 hidden rounded-lg border border-slate-200 bg-white/95 px-3.5 py-2.5 text-xs text-slate-800 shadow-md lg:block">
+                  <div className="font-bold text-slate-900">
+                    {t.bipad.legendTitle}
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px]">
+                    {(
+                      [
+                        ["verified", "#dc2626"],
+                        ["pending_review", "#e5a93c"],
+                        ["responding", "#0369a1"],
+                        ["resolved", "#15803d"],
+                      ] as const
+                    ).map(([st, hex]) => (
+                      <span key={st} className="flex items-center gap-1.5">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: hex }}
+                        />
+                        <span>{t.status[st]}</span>
+                      </span>
+                    ))}
+                  </div>
                 </div>
-                <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px]">
-                  {(
-                    [
-                      ["verified", "#dc2626"],
-                      ["pending_review", "#e5a93c"],
-                      ["responding", "#0369a1"],
-                      ["resolved", "#15803d"],
-                    ] as const
-                  ).map(([st, hex]) => (
-                    <span key={st} className="flex items-center gap-1.5">
-                      <span
-                        className="h-2.5 w-2.5 rounded-full"
-                        style={{ backgroundColor: hex }}
-                      />
-                      <span>{t.status[st]}</span>
-                    </span>
-                  ))}
-                </div>
-              </div>
+              )}
 
-              {/* Bottom-Right Report Incident CTA + Phone Circle (matching image_yCQcYIb.png) */}
+              {/* Bottom-Right Report Incident CTA (positioned clear of MapLibre zoom/compass controls) */}
               {!detailOpen && (
-                <div className="pointer-events-auto absolute bottom-10 right-4 z-20 flex items-center gap-2">
+                <div className="pointer-events-auto absolute bottom-3 right-3 z-20 flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setReportOpen(true)}
@@ -2283,7 +2375,7 @@ export function WorkbenchApp() {
 
               {/* Companion White AI Triage & Governance Drawer when an incident is selected */}
               {selectedPoi && detailOpen && (
-                <section className="hud-scroll pointer-events-auto absolute bottom-11 left-3 right-3 top-14 z-30 flex flex-col overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 text-slate-900 shadow-2xl sm:left-auto sm:right-14 sm:w-[392px]">
+                <section className="hud-scroll pointer-events-auto absolute bottom-3 left-3 right-3 top-14 z-30 flex flex-col overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 text-slate-900 shadow-2xl sm:left-auto sm:right-3 sm:w-[392px]">
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div
@@ -2329,51 +2421,7 @@ export function WorkbenchApp() {
                     </div>
                   )}
 
-                  {(() => {
-                const guidance = buildCitizenDirectGuidance(
-                  selectedPoi,
-                  userLocation,
-                  lang
-                );
-                const boxCls =
-                  guidance.riskTone === "danger"
-                    ? "border-rose-200 bg-rose-50 text-[#991b1b]"
-                    : guidance.riskTone === "caution"
-                    ? "border-amber-200 bg-amber-50 text-[#92400e]"
-                    : "border-emerald-200 bg-emerald-50 text-[#166534]";
-                return (
-                  <div className={`mt-3 rounded-xl border p-3 text-xs ${boxCls}`}>
-                    <div className="flex flex-wrap items-center justify-between gap-1.5 font-bold">
-                      <span className="flex items-center gap-1.5">
-                        <Navigation className="h-3.5 w-3.5" />
-                        <span>{t.citizen.directAiTitle}</span>
-                      </span>
-                      {guidance.distanceLabel ? (
-                        <span className="rounded bg-white/80 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-900">
-                          {guidance.distanceLabel}
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDetailOpen(false);
-                            setPinningUserLocation(true);
-                          }}
-                          className="rounded bg-white px-2 py-0.5 text-[11px] font-bold text-[#0369a1] underline"
-                        >
-                          {t.citizen.pinMyLocationBtn}
-                        </button>
-                      )}
-                    </div>
-                    <div className="mt-1.5 font-bold leading-relaxed text-slate-900">
-                      {guidance.headline}
-                    </div>
-                    <p className="mt-1 leading-relaxed text-slate-800">
-                      {guidance.proximityAdvice}
-                    </p>
-                  </div>
-                );
-              })()}
+                  {/* Depth guidance summary omitted of Citizen-only geolocation controls */}
 
               {selectedPoi.verification && (
                     <div className="mt-3 space-y-2.5 rounded-xl bg-slate-50 p-3 text-xs">
@@ -2451,7 +2499,11 @@ export function WorkbenchApp() {
                               ? t.v02.hardExifVerified
                               : t.v02.hardExifMissing}
                           </span>
-                          {selectedPoi.verification.duplicate_detected ? (
+                          {!selectedPoi.photo_url ? (
+                            <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                              {t.v021.noPhotoAttached}
+                            </span>
+                          ) : selectedPoi.verification.duplicate_detected ? (
                             <span className="rounded bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-[#991b1b]">
                               {t.v02.hardDhashDup}
                             </span>
@@ -2610,21 +2662,45 @@ export function WorkbenchApp() {
             </>
           )}
 
-          {/* ==================== MODULE: IbF ANALYTICAL HUD (Unified Per-Tier Light Style) ==================== */}
-          {activeModule === "ibf" && (
+              {/* ==================== MODULE: IbF ANALYTICAL HUD (Unified Per-Tier Light Style) ==================== */}
+          {activeModule === "ibf" && (() => {
+            const rainBoostIbf = Math.min(2.2, Math.max(0, effectiveEarthRainMm) / 25.0);
+            const dynOverallScore = ibf
+              ? Math.min(10, ibf.overall_risk_score + rainBoostIbf * 0.65)
+              : 5.5;
+            const dynHazardScore = ibf
+              ? Math.min(10, ibf.hazard_exposure + rainBoostIbf * 0.85)
+              : 6.5;
+            const scopedZoneFeat =
+              focusZoneId || geofenceZoneId
+                ? cityConfig.risk_zones.features.find(
+                    (f) => f.properties?.zone_id === (focusZoneId || geofenceZoneId)
+                  )
+                : null;
+            const scopedZoneLabel = scopedZoneFeat
+              ? lang === "zh"
+                ? String(scopedZoneFeat.properties?.name_zh || scopedZoneFeat.properties?.name_en)
+                : String(scopedZoneFeat.properties?.name_en || scopedZoneFeat.properties?.name_zh)
+              : `${cityName} · ${t.ibf.allBasins}`;
+            const monthZhMap: Record<string, string> = {
+              Jan: "1月", Feb: "2月", Mar: "3月", Apr: "4月", May: "5月", Jun: "6月",
+              Jul: "7月", Aug: "8月", Sep: "9月", Oct: "10月", Nov: "11月", Dec: "12月",
+            };
+            return (
             <>
-              <div className="pointer-events-none absolute left-3 top-3 z-20 flex max-w-[calc(100%-24px)] flex-col items-start gap-2.5 xl:flex-row">
+              <div className="hud-scroll pointer-events-none absolute left-3 top-3 z-20 flex max-h-[calc(100%-154px)] max-w-[calc(100%-24px)] flex-col items-start gap-2.5 overflow-y-auto xl:flex-row">
                 <div className="pointer-events-auto w-full max-w-[344px] space-y-2 sm:w-[344px]">
                   <div className="overflow-hidden rounded-xl border border-slate-200 bg-white/95 shadow-lg">
                     <div
                       className={`flex items-center justify-between px-3 py-2 text-xs font-bold text-white ${brandPrimaryBg}`}
                     >
                       <span>{t.ibf.summaryTitle}</span>
-                      {focusZoneId && (
+                      {(focusZoneId || geofenceZoneId) && (
                         <button
                           type="button"
                           onClick={() => {
                             setFocusZoneId(null);
+                            setGeofenceZoneId("");
                             setResetViewSignal((n) => n + 1);
                           }}
                           className="rounded bg-white/20 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-white/30"
@@ -2638,13 +2714,13 @@ export function WorkbenchApp() {
                       <span className="text-right">{t.ibf.colZones}</span>
                     </div>
                     <div className="grid grid-cols-3 items-center px-3 py-2 text-xs text-slate-900">
-                      <span className="col-span-2 font-semibold">
-                        {cityName} · {t.ibf.allBasins}
+                      <span className="col-span-2 truncate font-semibold">
+                        {scopedZoneLabel}
                       </span>
                       <span
                         className={`text-right font-mono font-bold tabular-nums ${brandAccentText}`}
                       >
-                        {cityConfig.risk_zones.features.length}
+                        {scopedZoneFeat ? 1 : cityConfig.risk_zones.features.length}
                       </span>
                     </div>
                   </div>
@@ -2680,17 +2756,14 @@ export function WorkbenchApp() {
                             <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700">
                               <span>{t.ibf.riskScoreLabel}</span>
                               <span className="font-mono font-bold text-slate-900 tabular-nums">
-                                {(ibf?.overall_risk_score ?? 5.5).toFixed(2)}
+                                {dynOverallScore.toFixed(2)}
                               </span>
                             </div>
                             <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-200">
                               <div
                                 className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-amber-500 to-rose-600"
                                 style={{
-                                  width: `${Math.min(
-                                    100,
-                                    ((ibf?.overall_risk_score ?? 5.5) / 10) * 100
-                                  )}%`,
+                                  width: `${Math.min(100, (dynOverallScore / 10) * 100)}%`,
                                 }}
                               />
                             </div>
@@ -2698,7 +2771,7 @@ export function WorkbenchApp() {
 
                           <div className="space-y-1.5 border-t border-slate-200 pt-2">
                             {[
-                              [t.ibf.hazardExposure, ibf?.hazard_exposure ?? 6.5, "#d9532f"],
+                              [t.ibf.hazardExposure, dynHazardScore, "#d9532f"],
                               [t.ibf.vulnerability, ibf?.vulnerability ?? 5.2, "#d97706"],
                               [t.ibf.copingDeficit, ibf?.lack_of_coping_capacity ?? 4.0, isGov ? "#164e87" : "#0e7490"],
                             ].map(([label, score, barColor]) => (
@@ -2735,24 +2808,25 @@ export function WorkbenchApp() {
                             {(earthImpact?.totals.exposed_households ?? totalExposedHouseholds).toLocaleString()}
                           </div>
                           <div className="space-y-1 border-t border-slate-200 pt-2 text-[11px] text-slate-700">
-                            {cityConfig.risk_zones.features.slice(0, 3).map((feat) => {
-                              const p = feat.properties || {};
-                              return (
-                                <button
-                                  key={String(p.zone_id)}
-                                  type="button"
-                                  onClick={() => setFocusZoneId(String(p.zone_id))}
-                                  className="flex w-full items-center justify-between rounded px-1.5 py-1 text-left hover:bg-slate-100"
-                                >
-                                  <span className="truncate pr-2 font-medium text-slate-800">
-                                    {lang === "zh" ? p.name_zh : p.name_en}
-                                  </span>
-                                  <span className="font-mono font-bold tabular-nums text-[#b91c1c]">
-                                    {Number(p.exposed_households || 0).toLocaleString()}
-                                  </span>
-                                </button>
-                              );
-                            })}
+                            {(earthImpact?.communities.slice(0, 3) || []).map((comm) => (
+                              <button
+                                key={comm.community_id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedCommunityId(comm.community_id);
+                                  setFocusZoneId(comm.zone_id || null);
+                                  setShowCommunities(true);
+                                }}
+                                className="flex w-full items-center justify-between rounded px-1.5 py-1 text-left hover:bg-slate-100"
+                              >
+                                <span className="truncate pr-2 font-medium text-slate-800">
+                                  {lang === "zh" ? comm.name_zh : comm.name_en}
+                                </span>
+                                <span className="font-mono font-bold tabular-nums text-[#b91c1c]">
+                                  {comm.exposed_households.toLocaleString()}
+                                </span>
+                              </button>
+                            ))}
                           </div>
                         </div>
                       )}
@@ -2811,11 +2885,21 @@ export function WorkbenchApp() {
                         <button
                           key={tier.key}
                           type="button"
-                          onClick={() =>
-                            setSelectedTierFilter((prev) =>
-                              prev === tier.key ? null : tier.key
-                            )
-                          }
+                          aria-pressed={active}
+                          onClick={() => {
+                            const nextTier = active ? null : tier.key;
+                            setSelectedTierFilter(nextTier);
+                            if (nextTier && earthImpact?.communities) {
+                              const match = earthImpact.communities.find(
+                                (c) => c.risk_tier === nextTier
+                              );
+                              if (match) {
+                                setSelectedCommunityId(match.community_id);
+                                setFocusZoneId(match.zone_id || null);
+                                setShowCommunities(true);
+                              }
+                            }
+                          }}
                           style={{ backgroundColor: tier.color }}
                           className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1 text-left shadow-xs transition ${tier.textClass} ${
                             active
@@ -2837,7 +2921,7 @@ export function WorkbenchApp() {
               </div>
 
               {/* Top-Right Light Legend & Opacity */}
-              <div className="pointer-events-auto absolute right-3 top-[116px] z-20 hidden w-[216px] flex-col gap-2.5 sm:flex">
+              <div className="hud-scroll pointer-events-auto absolute right-3 top-[110px] z-20 hidden max-h-[calc(100%-255px)] w-[224px] flex-col gap-2 overflow-y-auto sm:flex">
                 <div className="rounded-xl border border-slate-200 bg-white/95 p-3 text-xs text-slate-900 shadow-lg">
                   <div className="font-bold tracking-wide text-slate-900">
                     {t.ibf.legendRiskScore}
@@ -2875,11 +2959,12 @@ export function WorkbenchApp() {
                       {t.ibf.depthLow}
                     </div>
                   </div>
-                  <div className="mt-2.5 flex items-center justify-between border-t border-slate-200 pt-2">
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-slate-200 pt-2">
                     <button
                       type="button"
+                      aria-pressed={showRiskZones}
                       onClick={() => setShowRiskZones((v) => !v)}
-                      className={`flex items-center gap-1 text-[11px] font-bold ${
+                      className={`flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] font-bold ${
                         showRiskZones ? brandAccentText : "text-slate-500"
                       }`}
                     >
@@ -2890,7 +2975,7 @@ export function WorkbenchApp() {
                       type="button"
                       aria-pressed={showCommunities}
                       onClick={() => setShowCommunities((v) => !v)}
-                      className={`text-[11px] font-bold ${
+                      className={`shrink-0 whitespace-nowrap text-[11px] font-bold ${
                         showCommunities ? brandAccentText : "text-slate-500"
                       }`}
                     >
@@ -2900,7 +2985,7 @@ export function WorkbenchApp() {
                       type="button"
                       aria-pressed={showPopGrid}
                       onClick={() => setShowPopGrid((v) => !v)}
-                      className={`text-[11px] font-bold ${
+                      className={`shrink-0 whitespace-nowrap text-[11px] font-bold ${
                         showPopGrid ? brandAccentText : "text-slate-500"
                       }`}
                     >
@@ -2926,7 +3011,7 @@ export function WorkbenchApp() {
 
               {/* 7-Day Forecast Timeline Scrubber (Unified Light Style) */}
               {dailyForecast.length > 0 && (
-                <div className="pointer-events-auto absolute bottom-3 left-1/2 z-20 hidden w-[min(640px,calc(100%-32px))] -translate-x-1/2 rounded-xl border border-slate-200 bg-white/95 px-3 py-2.5 text-slate-900 shadow-xl sm:block">
+                <div className="pointer-events-auto absolute bottom-8 left-1/2 z-20 hidden w-[min(620px,calc(100%-32px))] -translate-x-1/2 rounded-xl border border-slate-200 bg-white/95 px-3 py-2 text-slate-900 shadow-xl sm:block">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="font-bold text-slate-900">
                       {t.ibf.timelineTitle}
@@ -2972,7 +3057,9 @@ export function WorkbenchApp() {
                           }`}
                         >
                           <div className="text-[11px] font-medium">
-                            {day.month_en}
+                            {lang === "zh"
+                              ? monthZhMap[day.month_en] || day.month_en
+                              : day.month_en}
                           </div>
                           <div className="font-mono text-sm font-bold tabular-nums leading-tight">
                             {day.day_num}
@@ -2990,7 +3077,8 @@ export function WorkbenchApp() {
                 </div>
               )}
             </>
-          )}
+            );
+          })()}
 
           {/* ==================== MODULE: VISRISK EXPLORER (Unified Governance Light BIPAD Style) ==================== */}
           {activeModule === "visrisk" && isGov && (
@@ -3361,7 +3449,7 @@ export function WorkbenchApp() {
                       </div>
                       <div>
                         <label className="block text-xs font-bold text-slate-800">
-                          {t.fieldDock.advisoryUnitLabel}
+                          {t.v021.issuingUnitLabel}
                         </label>
                         <input
                           type="text"
@@ -3408,7 +3496,7 @@ export function WorkbenchApp() {
                         className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 md:text-xs"
                       />
                       <textarea
-                        rows={2}
+                        rows={4}
                         value={govMsgEn}
                         onChange={(e) => setGovMsgEn(e.target.value)}
                         placeholder={t.fieldDock.advisoryMessagePlaceholder}
@@ -3428,7 +3516,7 @@ export function WorkbenchApp() {
                         className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 md:text-xs"
                       />
                       <textarea
-                        rows={2}
+                        rows={4}
                         value={govMsgZh}
                         onChange={(e) => setGovMsgZh(e.target.value)}
                         placeholder="请输入中文避险与调度正文..."
@@ -3902,6 +3990,9 @@ export function WorkbenchApp() {
               pois={pois}
               advisories={advisories}
               selectedPoiId={selectedPoi?.id ?? null}
+              geofenceZoneId={geofenceZoneId}
+              expanded={dockExpanded}
+              onExpandedChange={setDockExpanded}
               onSelectPoi={handleSelectPoi}
               onReviewAction={handleReviewAction}
               onRetriage={handleRetriage}
@@ -3915,7 +4006,7 @@ export function WorkbenchApp() {
         </div>
 
         {/* Right-Edge Vertical Module Rail (Unified White BIPAD/Teal Rail across ALL Modules) */}
-        <aside className="z-30 flex shrink-0 items-center justify-around border-t border-slate-200 bg-white px-1 py-1.5 text-slate-700 md:w-[68px] md:flex-col md:justify-between md:border-l md:border-t-0 md:py-3">
+        <aside className="z-30 flex shrink-0 items-center justify-around border-t border-slate-200 bg-white px-1 py-1.5 text-slate-700 md:w-[68px] md:flex-col md:justify-start md:border-l md:border-t-0 md:py-3">
           <div className="flex w-full items-center justify-around gap-1.5 md:flex-col">
             {railItems.map((item) => {
               const Icon = item.icon;
@@ -3950,37 +4041,33 @@ export function WorkbenchApp() {
               );
             })}
           </div>
-
-          <button
-            type="button"
-            onClick={() => setActiveTier(null)}
-            className="hidden w-full flex-col items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 md:flex"
-          >
-            <LogOut className="h-4 w-4" />
-            <span className="truncate">{t.roleGate.switchRole}</span>
-          </button>
         </aside>
       </div>
 
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed bottom-16 right-5 z-50 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-2xl">
+        <div className="pointer-events-none fixed left-1/2 top-14 z-50 -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-medium text-white shadow-2xl">
           {toast}
         </div>
       )}
 
       {/* Report Modal */}
-      {reportOpen && (
+      {(reportOpen || pickingMode) && (
         <CitizenReportModal
           profile={cityConfig.profile}
           coords={fallbackCoords}
+          userLocation={userLocation}
+          hidden={pickingMode}
           theme="light"
           onRequestMapPick={() => {
             setReportOpen(false);
             setPickingMode(true);
           }}
           onUpdateCoords={(coords) => setPickedCoords(coords)}
-          onClose={() => setReportOpen(false)}
+          onClose={() => {
+            setReportOpen(false);
+            setPickingMode(false);
+          }}
           onCreated={async (created) => {
             setReportOpen(false);
             setPois((prev) =>

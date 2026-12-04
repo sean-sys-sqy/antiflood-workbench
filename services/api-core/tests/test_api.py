@@ -502,8 +502,14 @@ def test_earth_layers_and_dynamic_impact_calculation(client: TestClient):
     assert layers["data_source"] == "city_profile"
 
     low = client.get("/api/earth/impact?return_period=5").json()
+    med = client.get("/api/earth/impact?return_period=20").json()
     high = client.get("/api/earth/impact?return_period=100").json()
-    assert high["totals"]["exposed_population"] >= low["totals"]["exposed_population"]
+    assert (
+        low["totals"]["exposed_households"]
+        < med["totals"]["exposed_households"]
+        < high["totals"]["exposed_households"]
+    )
+    assert high["totals"]["exposed_population"] > med["totals"]["exposed_population"]
     assert high["totals"]["exposed_communities"] >= low["totals"]["exposed_communities"]
     assert {p["period_years"] for p in high["by_return_period"]} == {5, 20, 100}
 

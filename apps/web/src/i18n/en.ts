@@ -7,7 +7,7 @@ export const en = {
     subtitle: "Each layer provides a tailored interface, map perspective, and permission boundary for",
     switchRole: "Switch Role",
     baselineNote:
-      "v0.2.1 Earth Layers: HAND/TWI terrain, WorldPop population grid and community polygons (小区面要素) drive the exposure model; live GEE export is optional via services/gee-worker.",
+      "v0.2.2 Earth Layers: HAND/TWI terrain, WorldPop population grid, and residential community polygons drive the exposure model; live GEE export is optional via services/gee-worker.",
     tiers: {
       citizen: {
         badge: "Layer 1 · Public Safety",
@@ -337,7 +337,7 @@ export const en = {
     trackLabel: "Report Urgency Track",
     trackStandard: "Standard Flood Report",
     trackSos: "SOS Emergency Rescue",
-    sosHint: "Trapped vehicle, basement inundation, or elderly person stranded? Routes directly to P100 Rescue Dispatch & triggers an immediate safety broadcast.",
+    sosHint: "Trapped vehicle, basement inundation, or elderly person stranded? Routes directly to priority emergency rescue dispatch & triggers an immediate safety broadcast.",
     sosPhoneLabel: "Emergency Contact Phone (Masked on Field Dispatch)",
     sosPhonePlaceholder: "e.g., 13800135678 (strictly hidden from public map)",
     sosBadge: "SOS EMERGENCY",
@@ -400,5 +400,17 @@ export const en = {
     geofenceAll: "All City",
     geofenceBlocked: "Geo-fence: this incident is outside your assigned basin.",
     close: "Close",
+    sosSubmitBtn: "Send SOS Emergency Dispatch",
+    sosPhoneRequired: "Please provide a contact phone number for SOS rescue dispatch.",
+    issuingUnitLabel: "Issuing Authority / Team",
+    noPhotoAttached: "No Photo Attached",
+    releasedToPoolToast: "Released back to rescue dispatch pool",
+    citizenResolvedAdvice: "Floodwater has receded and site drainage is cleared. Proceed with normal caution.",
+    citizenRespondingAdvice: "Municipal drainage & rescue crews are on site clearing this flood spot. Detour safely around work zones.",
+    twiLabel: "TWI",
+    hazardLabel: "Hazard",
+    liveSyncTooltip: "Real-time SSE event stream synchronized with flood command",
+    gpsCenteredNotice: "GPS location captured.",
+    gpsFallbackUsedLocation: "Browser GPS unavailable — using your pinned map location. Tap 'Pick on Map' to adjust.",
   },
 } as const;

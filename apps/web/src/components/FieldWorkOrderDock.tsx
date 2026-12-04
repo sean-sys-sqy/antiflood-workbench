@@ -46,6 +46,9 @@ interface FieldWorkOrderDockProps {
   pois: HazardPOI[];
   advisories: ResidentAdvisory[];
   selectedPoiId: string | null;
+  geofenceZoneId?: string;
+  expanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
   onSelectPoi: (poi: HazardPOI) => void;
   onReviewAction: (
     poi: HazardPOI,
@@ -117,6 +120,9 @@ export function FieldWorkOrderDock({
   pois,
   advisories,
   selectedPoiId,
+  geofenceZoneId = "",
+  expanded: controlledExpanded,
+  onExpandedChange,
   onSelectPoi,
   onReviewAction,
   onRetriage,
@@ -125,7 +131,16 @@ export function FieldWorkOrderDock({
   onCreateAdvisory,
 }: FieldWorkOrderDockProps) {
   const { lang, t } = useI18n();
-  const [expanded, setExpanded] = useState(true);
+  const [internalExpanded, setInternalExpanded] = useState(true);
+  const expanded = controlledExpanded ?? internalExpanded;
+  const setExpanded = (val: boolean | ((prev: boolean) => boolean)) => {
+    const next = typeof val === "function" ? val(expanded) : val;
+    if (onExpandedChange) {
+      onExpandedChange(next);
+    } else {
+      setInternalExpanded(next);
+    }
+  };
   const [verifierTab, setVerifierTab] = useState<VerifierTab>("flagged");
   const [rescueTab, setRescueTab] = useState<RescueTab>("dispatches");
 
@@ -146,22 +161,31 @@ export function FieldWorkOrderDock({
   const [draftingAdvisory, setDraftingAdvisory] = useState(false);
   const [sendingAdvisory, setSendingAdvisory] = useState(false);
 
+  const scopedPois = useMemo(() => {
+    if (!geofenceZoneId) return pois;
+    return pois.filter(
+      (p) =>
+        p.risk_zone_id === geofenceZoneId ||
+        Boolean(p.risk_zone_id?.startsWith(`${geofenceZoneId}-`))
+    );
+  }, [pois, geofenceZoneId]);
+
   // Verifier AI pre-screening buckets
   const verifierBuckets = useMemo(() => {
-    const flagged = pois.filter(
+    const flagged = scopedPois.filter(
       (p) => isAiSuspectPoi(p) && p.status === "pending_review"
     );
-    const pendingScreened = pois.filter(
+    const pendingScreened = scopedPois.filter(
       (p) => p.status === "pending_review" && !isAiSuspectPoi(p)
     );
-    const active = pois.filter(
+    const active = scopedPois.filter(
       (p) => p.status === "verified" || p.status === "responding"
     );
-    const closed = pois.filter(
+    const closed = scopedPois.filter(
       (p) => p.status === "resolved" || p.status === "rejected"
     );
     return { flagged, pendingScreened, active, closed };
-  }, [pois]);
+  }, [scopedPois]);
 
   const verifierVisiblePois = useMemo(() => {
     switch (verifierTab) {
@@ -180,7 +204,7 @@ export function FieldWorkOrderDock({
 
   // Rescue Unit active missions: SOS fast-track pinned first, then priority_score
   const rescueDispatches = useMemo(() => {
-    return [...pois]
+    return [...scopedPois]
       .filter((p) => p.status === "verified" || p.status === "responding")
       .sort((a, b) => {
         const aSos = a.report_track === "sos_emergency" ? 1 : 0;
@@ -188,12 +212,20 @@ export function FieldWorkOrderDock({
         if (bSos !== aSos) return bSos - aSos;
         return b.priority_score - a.priority_score;
       });
-  }, [pois]);
+  }, [scopedPois]);
 
   // High-risk zones extracted dynamically from cityConfig (zero city hardcoding)
   const highRiskZones = useMemo(() => {
     return cityConfig.risk_zones.features
       .filter((f) => {
+        const zid = String(f.properties?.zone_id || "");
+        if (
+          geofenceZoneId &&
+          zid !== geofenceZoneId &&
+          !zid.startsWith(`${geofenceZoneId}-`)
+        ) {
+          return false;
+        }
         const tier = f.properties?.risk_tier || f.properties?.risk_level;
         return tier === "very_high" || tier === "high";
       })
@@ -202,7 +234,7 @@ export function FieldWorkOrderDock({
           Number(b.properties?.priority_boost || 0) -
           Number(a.properties?.priority_boost || 0)
       );
-  }, [cityConfig]);
+  }, [cityConfig, geofenceZoneId]);
 
   const handleOpenNotifyForZone = (
     zoneId: string | null,
@@ -211,7 +243,7 @@ export function FieldWorkOrderDock({
   ) => {
     setAdvisoryZoneId(zoneId || "");
     setAdvisoryPoiId(poiId);
-    setAdvisorySeverity("warning");
+    setAdvisorySeverity("detour");
     setTitleEn(`${t.fieldDock.prefillTemplateTitle} ${subjectLabel}`);
     setTitleZh(`${t.fieldDock.prefillTemplateTitleZh} ${subjectLabel}`);
     setMessageEn(t.fieldDock.prefillTemplateBody);
@@ -284,8 +316,8 @@ export function FieldWorkOrderDock({
       }`}
     >
       {/* Unified Light-Teal Work-Order Partition Header */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-[#0c4a6e] px-3 py-2 text-white md:px-4">
-        <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex shrink-0 flex-nowrap items-center justify-between gap-2 bg-[#0c4a6e] px-3 py-2 text-white md:px-4">
+        <div className="flex shrink-0 items-center gap-2">
           <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#0e7490]">
             {isVerifier ? (
               <ShieldAlert className="h-3.5 w-3.5 text-white" />
@@ -293,13 +325,13 @@ export function FieldWorkOrderDock({
               <LifeBuoy className="h-3.5 w-3.5 text-white" />
             )}
           </div>
-          <span className="truncate text-xs font-bold tracking-tight sm:text-sm">
+          <span className="hidden truncate text-xs font-bold tracking-tight lg:inline lg:max-w-[230px]">
             {isVerifier ? t.fieldDock.verifierTitle : t.fieldDock.rescueTitle}
           </span>
         </div>
 
         {/* Mode-specific Tabs inside Partition Bar */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-1.5 overflow-x-auto">
           {isVerifier ? (
             <>
               {(
@@ -424,7 +456,7 @@ export function FieldWorkOrderDock({
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
-            className="ml-1 flex items-center gap-1 rounded-lg bg-[#083344] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0e7490]"
+            className="ml-1 shrink-0 whitespace-nowrap flex items-center gap-1 rounded-lg bg-[#083344] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0e7490]"
           >
             {expanded ? (
               <>
@@ -776,8 +808,8 @@ export function FieldWorkOrderDock({
                           </span>
                         </span>
                         <span className="font-mono text-[11px] font-semibold text-slate-600 tabular-nums">
-                          TWI {p.twi_score ?? "-"} · Hazard{" "}
-                          {p.hazard_score ?? "-"}
+                          {t.v021.twiLabel} {p.twi_score ?? "-"} ·{" "}
+                          {t.v021.hazardLabel} {p.hazard_score ?? "-"}
                         </span>
                       </div>
 
@@ -898,7 +930,7 @@ export function FieldWorkOrderDock({
 
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-700">
-                        {t.fieldDock.advisoryUnitLabel}
+                        {t.v021.issuingUnitLabel}
                       </label>
                       <input
                         type="text"

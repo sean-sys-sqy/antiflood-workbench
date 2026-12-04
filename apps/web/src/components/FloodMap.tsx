@@ -21,6 +21,7 @@ interface FloodMapProps {
   pickedCoords: { lat: number; lng: number } | null;
   userLocation?: { lat: number; lng: number } | null;
   onPickCoords: (coords: { lat: number; lng: number }) => void;
+  isCitizen?: boolean;
   communitiesGeoJson?: GeoJSON.FeatureCollection | null;
   populationGridGeoJson?: GeoJSON.FeatureCollection | null;
   showCommunities?: boolean;
@@ -215,6 +216,7 @@ export function FloodMap({
   pickedCoords,
   userLocation = null,
   onPickCoords,
+  isCitizen = false,
   communitiesGeoJson = null,
   populationGridGeoJson = null,
   showCommunities = false,
@@ -253,6 +255,8 @@ export function FloodMap({
   const focusZoneRef = useRef(focusZoneId);
   focusZoneRef.current = focusZoneId;
   const popupRef = useRef<maplibregl.Popup | null>(null);
+  const isCitizenRef = useRef(isCitizen);
+  isCitizenRef.current = isCitizen;
   const communitiesRef = useRef(communitiesGeoJson);
   communitiesRef.current = communitiesGeoJson;
   const popGridRef = useRef(populationGridGeoJson);
@@ -597,10 +601,13 @@ export function FloodMap({
       if (!feat || !popupRef.current) return;
       map.getCanvas().style.cursor = "pointer";
       const props = feat.properties || {};
+      const detail = isCitizenRef.current
+        ? `Depth: ${props.depth_cm ?? "-"} cm`
+        : `Depth: ${props.depth_cm ?? "-"} cm · P${props.priority_score ?? "-"}`;
       popupRef.current
         .setLngLat(e.lngLat)
         .setHTML(
-          `<div style="font-size:12px;line-height:1.4"><strong>${props.title ?? ""}</strong><br/><span style="opacity:0.8">Depth: ${props.depth_cm ?? "-"} cm · P${props.priority_score ?? "-"}</span></div>`
+          `<div style="font-size:12px;line-height:1.4"><strong>${props.title ?? ""}</strong><br/><span style="opacity:0.8">${detail}</span></div>`
         )
         .addTo(map);
     });
@@ -612,24 +619,44 @@ export function FloodMap({
       popupRef.current?.remove();
     });
 
-    map.on("click", "pois-circle", (e) => {
-      if (pickingModeRef.current) return;
-      const feat = e.features?.[0];
-      const poiId = feat?.properties?.id ? String(feat.properties.id) : null;
-      if (!poiId) return;
-      const matched = poisRef.current.find((p) => p.id === poiId);
-      if (matched) {
-        onSelectPoiRef.current(matched);
-      }
-    });
-
-    map.on("mousemove", "risk-zones-fill", (e) => {
+    map.on("mousemove", "communities-fill", (e) => {
       if (pickingModeRef.current) return;
       const poiHits = map.queryRenderedFeatures(e.point, { layers: ["pois-circle"] });
       if (poiHits.length > 0) return;
       const feat = e.features?.[0];
       if (!feat || !popupRef.current) return;
       map.getCanvas().style.cursor = "pointer";
+      const props = feat.properties || {};
+      const cname =
+        langRef.current === "zh"
+          ? props.name_zh || props.name_en
+          : props.name_en || props.name_zh;
+      popupRef.current
+        .setLngLat(e.lngLat)
+        .setHTML(
+          `<div style="font-size:12px;line-height:1.45"><strong>${cname ?? ""}</strong><br/><span style="opacity:0.8">HH: ${props.households ?? "-"} · HAND: ${props.hand_m ?? "-"}m · Risk: ${props.risk_score ?? "-"}</span></div>`
+        )
+        .addTo(map);
+    });
+
+    map.on("mouseleave", "communities-fill", () => {
+      if (!pickingModeRef.current) {
+        map.getCanvas().style.cursor = "";
+      }
+      popupRef.current?.remove();
+    });
+
+    map.on("mousemove", "risk-zones-fill", (e) => {
+      if (pickingModeRef.current) return;
+      const hitLayers = [
+        ...(map.getLayer("pois-circle") ? ["pois-circle"] : []),
+        ...(map.getLayer("communities-fill") && showCommRef.current ? ["communities-fill"] : []),
+      ];
+      if (hitLayers.length > 0 && map.queryRenderedFeatures(e.point, { layers: hitLayers }).length > 0) {
+        return;
+      }
+      const feat = e.features?.[0];
+      if (!feat || !popupRef.current) return;
       const props = feat.properties || {};
       const name =
         langRef.current === "zh"
@@ -644,25 +671,7 @@ export function FloodMap({
     });
 
     map.on("mouseleave", "risk-zones-fill", () => {
-      if (!pickingModeRef.current) {
-        map.getCanvas().style.cursor = "";
-      }
       popupRef.current?.remove();
-    });
-
-    map.on("click", "communities-fill", (e) => {
-      if (pickingModeRef.current) return;
-      const poiHits = map.queryRenderedFeatures(e.point, { layers: ["pois-circle"] });
-      if (poiHits.length > 0) return;
-      const cid = e.features?.[0]?.properties?.community_id;
-      if (cid) onSelectCommunityRef.current?.(String(cid));
-    });
-
-    map.on("mouseenter", "communities-fill", () => {
-      if (!pickingModeRef.current) map.getCanvas().style.cursor = "pointer";
-    });
-    map.on("mouseleave", "communities-fill", () => {
-      if (!pickingModeRef.current) map.getCanvas().style.cursor = "";
     });
 
     map.on("click", (e) => {
@@ -671,6 +680,24 @@ export function FloodMap({
           lat: Number(e.lngLat.lat.toFixed(6)),
           lng: Number(e.lngLat.lng.toFixed(6)),
         });
+        return;
+      }
+      const queryLayers = [
+        ...(map.getLayer("pois-circle") ? ["pois-circle"] : []),
+        ...(map.getLayer("communities-fill") ? ["communities-fill"] : []),
+      ];
+      if (queryLayers.length === 0) return;
+      const hits = map.queryRenderedFeatures(e.point, { layers: queryLayers });
+      const top = hits[0];
+      if (!top) return;
+      if (top.layer.id === "pois-circle") {
+        const poiId = top.properties?.id ? String(top.properties.id) : null;
+        if (!poiId) return;
+        const matched = poisRef.current.find((p) => p.id === poiId);
+        if (matched) onSelectPoiRef.current(matched);
+      } else if (top.layer.id === "communities-fill") {
+        const cid = top.properties?.community_id ? String(top.properties.community_id) : null;
+        if (cid) onSelectCommunityRef.current?.(cid);
       }
     });
 

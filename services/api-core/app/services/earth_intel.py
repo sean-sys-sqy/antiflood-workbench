@@ -62,6 +62,14 @@ def _active_pois(pois: list[Any]) -> list[Any]:
     return [p for p in pois if getattr(p, "status", "") in ACTIVE_STATUSES]
 
 
+def _exposure_ratio(score: float, years: int) -> float:
+    if score < 3.4:
+        return 0.0
+    base = (score - 3.2) / 6.8
+    rp_scale = 0.42 if years <= 5 else (0.72 if years <= 20 else 0.96)
+    return max(0.0, min(1.0, base * rp_scale + (0.12 if years >= 100 else 0.0)))
+
+
 def _community_items(
     city: CityProfile, pois: list[Any], years: int, rain_mm: float
 ) -> list[dict[str, Any]]:
@@ -80,6 +88,11 @@ def _community_items(
         score = _score(terrain, years, rain_mm, 1.2 * nearby)
         depth = _depth_cm(score)
         elderly = int(round(comm.population * comm.elderly_ratio))
+        ratio = _exposure_ratio(score, years)
+        exp_hh = int(round(comm.households * ratio))
+        exp_pop = int(round(comm.population * ratio))
+        exp_eld = int(round(elderly * ratio))
+        exp_gar = int(math.ceil(comm.basement_garages * ratio)) if ratio > 0.1 else 0
         items.append(
             {
                 "community_id": comm.community_id,
@@ -93,6 +106,10 @@ def _community_items(
                 "elderly_ratio": comm.elderly_ratio,
                 "elderly_population": elderly,
                 "basement_garages": comm.basement_garages,
+                "exposed_households": exp_hh,
+                "exposed_population": exp_pop,
+                "exposed_elderly": exp_eld,
+                "exposed_garages": exp_gar,
                 "elevation_m": comm.elevation_m,
                 "hand_m": comm.hand_m,
                 "twi_index": comm.twi_index,
@@ -101,7 +118,7 @@ def _community_items(
                 "risk_score": round(score, 2),
                 "risk_tier": _tier(score),
                 "estimated_depth_cm": depth,
-                "exposed": score >= 4.5 or depth >= 15,
+                "exposed": exp_hh > 0,
             }
         )
     return items
@@ -112,10 +129,10 @@ def _totals(items: list[dict[str, Any]]) -> dict[str, int]:
     return {
         "total_communities": len(items),
         "exposed_communities": len(exposed),
-        "exposed_households": sum(i["households"] for i in exposed),
-        "exposed_population": sum(i["population"] for i in exposed),
-        "vulnerable_elderly_pop": sum(i["elderly_population"] for i in exposed),
-        "basement_garages_at_risk": sum(i["basement_garages"] for i in exposed),
+        "exposed_households": sum(i["exposed_households"] for i in exposed),
+        "exposed_population": sum(i["exposed_population"] for i in exposed),
+        "vulnerable_elderly_pop": sum(i["exposed_elderly"] for i in exposed),
+        "basement_garages_at_risk": sum(i["exposed_garages"] for i in exposed),
     }
 
 
