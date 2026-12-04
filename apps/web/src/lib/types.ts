@@ -1,0 +1,153 @@
+export type POIStatus =
+  | "pending_review"
+  | "verified"
+  | "responding"
+  | "resolved"
+  | "rejected";
+
+export interface LocalizedName {
+  en: string;
+  zh: string;
+}
+
+export interface EmergencyHotline {
+  label_en: string;
+  label_zh: string;
+  number: string;
+}
+
+export interface CityProfileConfig {
+  id: string;
+  name: LocalizedName;
+  country: string;
+  timezone: string;
+  map: {
+    center: [number, number];
+    zoom: number;
+    bbox: [number, number, number, number];
+    basemap_tiles: string[];
+    attribution: string;
+  };
+  emergency_hotlines: EmergencyHotline[];
+  rainfall_thresholds_mm_h: {
+    watch: number;
+    warning: number;
+    emergency: number;
+  };
+  ai_default_provider: string;
+}
+
+export interface CityConfigResponse {
+  profile: CityProfileConfig;
+  risk_zones: GeoJSON.FeatureCollection;
+  available_profiles: string[];
+  gee_enabled: boolean;
+}
+
+export interface WeatherResponse {
+  source: string;
+  offline_fallback: boolean;
+  latitude: number;
+  longitude: number;
+  temperature_c: number | null;
+  wind_speed_kmh: number | null;
+  current_precipitation_mm: number;
+  rain_mm: number;
+  peak_next_12h_mm: number;
+  alert_tier: "normal" | "watch" | "warning" | "emergency";
+  thresholds_mm_h: {
+    watch: number;
+    warning: number;
+    emergency: number;
+  };
+  hourly_next_12h: Array<{
+    time: string;
+    precipitation_mm: number;
+    probability_pct: number | null;
+  }>;
+}
+
+export interface AIVerification {
+  provider: string;
+  model: string;
+  used_vision: boolean;
+  credibility_score: number;
+  authenticity_status: string;
+  estimated_depth_cm: number;
+  risk_boost: number;
+  weather_precipitation_mm: number;
+  exif_present: boolean;
+  duplicate_detected: boolean;
+  duplicate_poi_id: string | null;
+  forensics: Record<string, unknown>;
+  summary_en: string;
+  summary_zh: string;
+  recommended_action_en: string;
+  recommended_action_zh: string;
+  fallback_reason: string | null;
+  created_at: string;
+}
+
+export interface HazardPOI {
+  id: string;
+  city_id: string;
+  title: string;
+  description: string;
+  latitude: number;
+  longitude: number;
+  reported_depth_cm: number;
+  status: POIStatus;
+  reporter_name: string;
+  assigned_unit: string;
+  photo_url: string | null;
+  confirm_count: number;
+  receded_count: number;
+  risk_zone_id: string | null;
+  risk_zone_name_en: string | null;
+  risk_zone_name_zh: string | null;
+  risk_level: string;
+  priority_score: number;
+  is_demo_seed: boolean;
+  created_at: string;
+  updated_at: string;
+  verification: AIVerification | null;
+}
+
+export interface AuditLogItem {
+  id: string;
+  poi_id: string | null;
+  poi_title: string | null;
+  actor_role: string;
+  actor_name: string;
+  action: string;
+  from_status: string | null;
+  to_status: string | null;
+  note: string;
+  created_at: string;
+}
+
+export interface AIProviderPreset {
+  label: string;
+  base_url: string;
+  model: string;
+  supports_vision: boolean;
+  requires_api_key: boolean;
+}
+
+export interface AISettings {
+  provider: string;
+  base_url: string;
+  model: string;
+  supports_vision: boolean;
+  api_key_configured: boolean;
+  api_key_masked: string;
+  presets: Record<string, AIProviderPreset>;
+}
+
+export interface AITestResult {
+  ok: boolean;
+  provider: string;
+  model: string;
+  message: string;
+  latency_ms: number | null;
+}
