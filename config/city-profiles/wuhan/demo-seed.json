@@ -66,5 +66,53 @@
     "ai_summary_zh": "位于武昌沙湖—徐东片区。已获 6 次退水互证并由网格核验员核实恢复通行，可归档至历史内涝黑点库。",
     "recommended_action_en": "Archive event for post-storm drainage audit; keep street grates on routine inspection list.",
     "recommended_action_zh": "归档至灾后复盘黑点数据集，并将该路段雨水口列入雨后常规清掏清单。"
+  },
+  {
+    "title": "Xudong Overpass Ramp Reported Deep Ponding",
+    "description": "Unverified tip claims water up to 65 cm on the elevated overpass ramp despite moderate local gauge readings.",
+    "latitude": 30.5782,
+    "longitude": 114.3515,
+    "reported_depth_cm": 65,
+    "status": "pending_review",
+    "reporter_name": "Passing Motorist #K09",
+    "assigned_unit": "",
+    "confirm_count": 1,
+    "receded_count": 0,
+    "credibility_score": 54,
+    "authenticity_status": "needs_review",
+    "exif_present": false,
+    "duplicate_detected": false,
+    "forensics": {
+      "anomaly": "depth_mismatch_elevated_road",
+      "flags": ["missing_exif", "elevation_plausibility_check"]
+    },
+    "ai_summary_en": "AI Questioned (54/100): Reported 65 cm ponding sits near an elevated ramp approach with missing photo EXIF. Requires on-site verifier confirmation before alerting.",
+    "ai_summary_zh": "AI 存疑（54/100）：上报点靠近高架匝道且缺少照片 EXIF 信息，65 cm 水深与当前周边降雨存在偏差，请核验员现场复核。",
+    "recommended_action_en": "Dispatch nearest grid verifier to check ramp drainage inlet and validate actual depth.",
+    "recommended_action_zh": "请就近核验员现场拍照核实匝道排水口及实际积水深度，确认无误后再予公开。"
+  },
+  {
+    "title": "Hankou Railway Plaza Viral Flood Clip Re-upload",
+    "description": "Social media screenshot claiming waist-deep submersion at station forecourt; matches historical storm archive.",
+    "latitude": 30.6184,
+    "longitude": 114.2542,
+    "reported_depth_cm": 85,
+    "status": "pending_review",
+    "reporter_name": "Relay Account #R42",
+    "assigned_unit": "",
+    "confirm_count": 1,
+    "receded_count": 0,
+    "credibility_score": 26,
+    "authenticity_status": "duplicate_suspected",
+    "exif_present": false,
+    "duplicate_detected": true,
+    "forensics": {
+      "dhash_match": true,
+      "flags": ["duplicate_image_hash", "recycled_media_suspected"]
+    },
+    "ai_summary_en": "AI Suspect / Possible Forgery (26/100): Visual perceptual hash matches recycled media; missing EXIF and implausible 85 cm depth relative to live station gauge.",
+    "ai_summary_zh": "AI 疑似伪造/旧图重传（26/100）：感知哈希命中历史汛情网图特征，无原始 EXIF 且 85 cm 水深与实测降雨明显矛盾，建议核验员直接驳回。",
+    "recommended_action_en": "Inspect forensics evidence and reject/mark false to prevent citizen panic.",
+    "recommended_action_zh": "请核验员核对存证哈希后直接驳回/标记为不实信息，避免误导周边市民出行。"
   }
 ]

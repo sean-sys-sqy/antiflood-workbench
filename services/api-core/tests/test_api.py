@@ -213,3 +213,32 @@ def test_ai_settings_masks_api_key(client: TestClient):
     assert body["api_key_configured"] is True
     assert "1234567890" not in body["api_key_masked"]
     assert body["api_key_masked"].startswith("sk-s")
+
+
+def test_resident_advisories_crud(client: TestClient):
+    initial = client.get("/api/advisories")
+    assert initial.status_code == 200
+    assert isinstance(initial.json(), list)
+    assert len(initial.json()) >= 1
+
+    created = client.post(
+        "/api/advisories",
+        json={
+            "zone_id": "wh-nanhu",
+            "severity": "evacuate",
+            "title": "Move vehicles out of South Lake basement garages",
+            "message": "Rising runoff detected; rescue boat crew deploying to Nanhu underpass.",
+            "issued_by_unit": "Blue Sky Rescue Team 1",
+        },
+    )
+    assert created.status_code == 201
+    data = created.json()
+    assert data["severity"] == "evacuate"
+    assert data["zone_id"] == "wh-nanhu"
+    assert data["zone_name_en"] is not None
+
+    listing = client.get("/api/advisories").json()
+    assert any(item["id"] == data["id"] for item in listing)
+
+    logs = client.get("/api/audit-logs").json()
+    assert any(log["action"] == "resident_advisory" for log in logs)

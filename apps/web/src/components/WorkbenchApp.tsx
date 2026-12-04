@@ -18,6 +18,7 @@ import {
   List,
   LogOut,
   MapPin,
+  Megaphone,
   Moon,
   PhoneCall,
   Plus,
@@ -36,6 +37,7 @@ import {
 import { useI18n } from "@/i18n/context";
 import { api, resolveAssetUrl } from "@/lib/api";
 import type {
+  AdvisorySeverity,
   AISettings,
   AITestResult,
   AuditLogItem,
@@ -43,10 +45,12 @@ import type {
   DailyForecastItem,
   HazardPOI,
   POIStatus,
+  ResidentAdvisory,
   RiskTierKey,
   WeatherResponse,
 } from "@/lib/types";
 import { CitizenReportModal } from "./CitizenReportModal";
+import { FieldWorkOrderDock, type FieldRole } from "./FieldWorkOrderDock";
 import { FloodMap } from "./FloodMap";
 import { RoleGate, type UserTier } from "./RoleGate";
 
@@ -93,6 +97,10 @@ export function WorkbenchApp() {
   const [weather, setWeather] = useState<WeatherResponse | null>(null);
   const [pois, setPois] = useState<HazardPOI[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
+  const [advisories, setAdvisories] = useState<ResidentAdvisory[]>([]);
+  const [dismissedAdvisoryId, setDismissedAdvisoryId] = useState<string | null>(
+    null
+  );
   const [aiSettings, setAiSettings] = useState<AISettings | null>(null);
 
   const [selectedPoiId, setSelectedPoiId] = useState<string | null>(null);
@@ -154,15 +162,17 @@ export function WorkbenchApp() {
   const loadAll = useCallback(async () => {
     try {
       setLoadError(null);
-      const [cfg, allPois, logs, aiCfg] = await Promise.all([
+      const [cfg, allPois, logs, aiCfg, advList] = await Promise.all([
         api.getCityConfig(),
         api.listPois("workbench"),
         api.listAuditLogs(),
         api.getAiSettings(),
+        api.listAdvisories().catch(() => [] as ResidentAdvisory[]),
       ]);
       setCityConfig(cfg);
       setPois(allPois);
       setAuditLogs(logs);
+      setAdvisories(advList);
       setAiSettings(aiCfg);
       setAiForm({
         provider: aiCfg.provider,
@@ -219,10 +229,8 @@ export function WorkbenchApp() {
   const handleSwitchModule = useCallback((mod: ModuleKey) => {
     setActiveModule(mod);
     if (mod === "ibf" || mod === "visrisk") {
-      setBasemapTheme("dark");
       setDetailOpen(false);
     } else if (mod === "incidents") {
-      setBasemapTheme("light");
       setFocusZoneId(null);
     }
   }, []);
@@ -337,13 +345,17 @@ export function WorkbenchApp() {
     }
   };
 
-  const handleReviewAction = async (poi: HazardPOI, nextStatus: POIStatus) => {
+  const handleReviewAction = async (
+    poi: HazardPOI,
+    nextStatus: POIStatus,
+    overrideUnit?: string
+  ) => {
     try {
       const updated = await api.reviewPoi(poi.id, {
         status: nextStatus,
         actor_role: role,
         actor_name: t.workbench.roles[role],
-        assigned_unit: assignedUnitInput || poi.assigned_unit,
+        assigned_unit: overrideUnit ?? (assignedUnitInput || poi.assigned_unit),
         note: moderatorNoteInput,
       });
       setPois((prev) => prev.map((p) => (p.id === poi.id ? updated : p)));
@@ -353,6 +365,25 @@ export function WorkbenchApp() {
       showToast(`${t.status[nextStatus]}: ${poi.title}`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Update failed");
+    }
+  };
+
+  const handleCreateAdvisory = async (payload: {
+    zone_id: string | null;
+    poi_id?: string | null;
+    severity: AdvisorySeverity;
+    title: string;
+    message: string;
+    issued_by_unit: string;
+  }) => {
+    try {
+      const created = await api.createAdvisory(payload);
+      setAdvisories((prev) => [created, ...prev]);
+      const logs = await api.listAuditLogs();
+      setAuditLogs(logs);
+      showToast(t.fieldDock.advisorySent);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Advisory publish failed");
     }
   };
 
@@ -612,6 +643,54 @@ export function WorkbenchApp() {
             </div>
           )}
 
+          {/* Live Rescue Advisory Banner for Citizens (pushed from Rescue Unit) */}
+          {advisories.length > 0 &&
+            advisories[0].id !== dismissedAdvisoryId &&
+            !pickingMode && (
+              <div className="pointer-events-auto absolute left-3 top-[68px] z-20 max-w-md rounded-xl border border-amber-300 bg-white/95 px-3.5 py-2.5 shadow-lg backdrop-blur-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2">
+                    <span
+                      className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${
+                        advisories[0].severity === "evacuate"
+                          ? "bg-rose-100 text-[#991b1b]"
+                          : "bg-amber-100 text-[#92400e]"
+                      }`}
+                    >
+                      <Megaphone className="h-3.5 w-3.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-[#92400e]">
+                        <span>{t.fieldDock.liveBannerPrefix}</span>
+                        <span>·</span>
+                        <span>
+                          {advisories[0].zone_id
+                            ? lang === "zh"
+                              ? advisories[0].zone_name_zh
+                              : advisories[0].zone_name_en
+                            : t.fieldDock.citywideOption}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-xs font-bold text-slate-900">
+                        {advisories[0].title}
+                      </div>
+                      <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-slate-600">
+                        {advisories[0].message}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Dismiss advisory"
+                    onClick={() => setDismissedAdvisoryId(advisories[0].id)}
+                    className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
           {/* Citizen Public Safety Card (when a POI is clicked) */}
           {selectedPoi && detailOpen && (
             <div className="pointer-events-auto absolute bottom-20 left-3 right-3 z-20 max-h-[56vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:left-auto sm:right-3 sm:top-20 sm:bottom-auto sm:w-[360px]">
@@ -853,12 +932,14 @@ export function WorkbenchApp() {
   }
 
   // ============================================================================
-  // LAYERS 2 & 3: FIELD COLLABORATOR (Teal BIPAD) & GOVERNANCE (Crimson BIPAD)
+  // LAYERS 2 & 3: FIELD COLLABORATOR (Light Teal) & GOVERNANCE (Light BIPAD)
   // ============================================================================
   const isGov = activeTier === "governance";
   const isLightPortal = activeModule === "incidents";
+  const showFieldTopBar = !isGov;
+  const showGovTopBar = isGov && !isLightPortal;
   const brandPrimaryBg = isGov ? "bg-[#164e87]" : "bg-[#0c4a6e]";
-  const brandAccentBg = isGov ? "bg-[#d93848]" : "bg-[#0e7490]";
+  const brandAccentBg = isGov ? "bg-[#c82333]" : "bg-[#0e7490]";
   const brandAccentText = isGov ? "text-[#b91c1c]" : "text-[#0e7490]";
   const railActiveCls = isGov
     ? "bg-[#c82333] text-white shadow-xs"
@@ -887,30 +968,52 @@ export function WorkbenchApp() {
       ] as const);
 
   return (
-    <div
-      className={`flex h-screen flex-col overflow-hidden ${
-        isLightPortal
-          ? "bg-slate-100 text-slate-900"
-          : "bg-[var(--bg-canvas)] text-[var(--text-primary)]"
-      }`}
-    >
-      {/* Analytical Top Bar ONLY shown in Dark IbF / VisRisk / Settings modes; BIPAD Incidents mode uses full-height portal layout like Reference */}
-      {!isLightPortal && (
-        <header className="z-30 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-rail)] px-3 sm:px-4">
+    <div className="flex h-screen flex-col overflow-hidden bg-[#f3f4f6] text-slate-900">
+      {/* Unified Top Command Bar for Field Ops (all modules) and Governance Analytical Views (IbF/VisRisk/Settings) */}
+      {(showFieldTopBar || showGovTopBar) && (
+        <header
+          className={`z-30 flex h-12 shrink-0 items-center justify-between gap-2 px-3 text-white shadow-sm sm:px-4 ${brandPrimaryBg}`}
+        >
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-500/20 text-[var(--accent-cyan)] ring-1 ring-sky-400/30">
+            <div
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${brandAccentBg} text-white`}
+            >
               <Droplets className="h-4 w-4" />
             </div>
             <div className="flex min-w-0 items-center gap-2">
-              <span className="truncate text-sm font-semibold text-white">
+              <span className="truncate text-sm font-bold tracking-tight">
+                {isGov ? t.bipad.portalName : t.bipad.fieldOpsName}
+              </span>
+              <span className="text-xs opacity-60">·</span>
+              <span className="truncate text-xs font-semibold text-white/95">
                 {cityName}
               </span>
-              <span className="hidden text-xs text-slate-400 sm:inline">·</span>
-              <span className="hidden truncate text-xs font-medium text-[var(--accent-cyan)] md:inline">
-                {stationName}
-              </span>
             </div>
-            <div className="hidden items-center gap-1.5 rounded-md border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-200 sm:flex tabular-nums">
+
+            {/* Distinct Field Role Segmented Toggle: Field Verifier vs Rescue Unit */}
+            {showFieldTopBar && (
+              <div className="ml-1 flex items-center rounded-lg bg-[#083344] p-0.5 ring-1 ring-white/15">
+                {(["field_verifier", "rescue_unit"] as const).map((r) => {
+                  const active = role === r;
+                  return (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setRole(r)}
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                        active
+                          ? "bg-white text-[#0c4a6e] shadow-xs"
+                          : "text-cyan-100 hover:text-white"
+                      }`}
+                    >
+                      {t.workbench.roles[r]}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="hidden items-center gap-1.5 rounded-md bg-white/15 px-2.5 py-0.5 text-xs font-semibold text-white lg:flex tabular-nums">
               <CloudRain className="h-3.5 w-3.5" />
               <span>
                 {!weather
@@ -928,12 +1031,12 @@ export function WorkbenchApp() {
               onClick={() =>
                 setBasemapTheme((m) => (m === "dark" ? "light" : "dark"))
               }
-              className="hidden items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700 sm:flex"
+              className="hidden items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold text-white hover:bg-white/25 sm:flex"
             >
               {basemapTheme === "dark" ? (
                 <Sun className="h-3.5 w-3.5 text-amber-300" />
               ) : (
-                <Moon className="h-3.5 w-3.5 text-sky-300" />
+                <Moon className="h-3.5 w-3.5 text-cyan-200" />
               )}
               <span className="hidden lg:inline">
                 {basemapTheme === "dark"
@@ -945,19 +1048,19 @@ export function WorkbenchApp() {
             <button
               type="button"
               onClick={() => setLang(lang === "en" ? "zh" : "en")}
-              className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+              className="flex items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold text-white hover:bg-white/25"
             >
-              <Globe className="h-3.5 w-3.5 text-[var(--accent-cyan)]" />
+              <Globe className="h-3.5 w-3.5" />
               <span>{lang === "en" ? "EN / 中文" : "中文 / EN"}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setActiveTier(null)}
-              className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+              className="flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-[#0c4a6e] shadow-xs hover:bg-slate-100"
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{t.roleGate.switchRole}</span>
+              <span>{t.roleGate.switchRole}</span>
             </button>
           </div>
         </header>
@@ -965,8 +1068,8 @@ export function WorkbenchApp() {
 
       {/* Main Content Area + Right Vertical Rail */}
       <div className="flex flex-1 flex-col overflow-hidden md:flex-row">
-        {/* Left BIPAD Portal Panel in `incidents` mode (matching image_yCQcYIb.png!) */}
-        {isLightPortal && (
+        {/* Left BIPAD Portal Panel ONLY in Governance Incident mode (Field Ops uses dedicated Bottom Partition) */}
+        {isGov && isLightPortal && (
           <aside className="z-20 flex max-h-[52vh] w-full shrink-0 flex-col border-b border-slate-200 bg-[#f3f4f6] text-slate-900 md:max-h-none md:w-[392px] md:border-b-0 md:border-r">
             {/* Signature BIPAD Split Header */}
             <div className="grid grid-cols-12 text-white">
@@ -1214,9 +1317,10 @@ export function WorkbenchApp() {
           </aside>
         )}
 
-        {/* Map & Floating HUD Canvas */}
-        <div className="relative flex-1 overflow-hidden">
-          <FloodMap
+        {/* Main Viewport Column: Map Canvas + (Optional Field Ops Bottom Work-Order Partition) */}
+        <div className="flex flex-1 flex-col overflow-hidden">
+          <div className="relative flex-1 overflow-hidden">
+            <FloodMap
             cityConfig={cityConfig}
             pois={visiblePois}
             selectedPoiId={selectedPoi?.id ?? null}
@@ -1316,17 +1420,27 @@ export function WorkbenchApp() {
                 </button>
               </div>
 
-              {/* Top-Right Compact EN / 中文 Pill */}
-              <div className="pointer-events-auto absolute right-14 top-3 z-20 flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setLang(lang === "en" ? "zh" : "en")}
-                  className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 shadow-md hover:bg-slate-50"
-                >
-                  <Globe className="h-3.5 w-3.5 text-[#164e87]" />
-                  <span>{lang === "en" ? "EN / 中文" : "中文 / EN"}</span>
-                </button>
-              </div>
+              {/* Top-Right Always-Visible EN / 中文 + Switch Role Pills (in Governance Incident Mode) */}
+              {isGov && (
+                <div className="pointer-events-auto absolute right-14 top-3 z-20 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setLang(lang === "en" ? "zh" : "en")}
+                    className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 shadow-md hover:bg-slate-50"
+                  >
+                    <Globe className="h-3.5 w-3.5 text-[#164e87]" />
+                    <span>{lang === "en" ? "EN / 中文" : "中文 / EN"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTier(null)}
+                    className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 shadow-md hover:bg-slate-50"
+                  >
+                    <LogOut className="h-3.5 w-3.5 text-[#c82333]" />
+                    <span>{t.roleGate.switchRole}</span>
+                  </button>
+                </div>
+              )}
 
               {/* Bottom-Left Floating White Hazards Legend (matching image_yCQcYIb.png) */}
               <div className="pointer-events-auto absolute bottom-3 left-3 z-20 hidden rounded-lg border border-slate-200 bg-white/95 px-3.5 py-2.5 text-xs text-slate-800 shadow-md md:block">
@@ -1613,13 +1727,15 @@ export function WorkbenchApp() {
             </>
           )}
 
-          {/* ==================== MODULE: IbF ANALYTICAL HUD ==================== */}
+          {/* ==================== MODULE: IbF ANALYTICAL HUD (Unified Per-Tier Light Style) ==================== */}
           {activeModule === "ibf" && (
             <>
               <div className="pointer-events-none absolute left-3 top-3 z-20 flex max-w-[calc(100%-24px)] flex-col items-start gap-2.5 xl:flex-row">
                 <div className="pointer-events-auto w-full max-w-[344px] space-y-2 sm:w-[344px]">
-                  <div className="hud-glass overflow-hidden rounded-xl shadow-2xl">
-                    <div className="flex items-center justify-between px-3 py-2 text-xs font-semibold text-white">
+                  <div className="overflow-hidden rounded-xl border border-slate-200 bg-white/95 shadow-lg">
+                    <div
+                      className={`flex items-center justify-between px-3 py-2 text-xs font-bold text-white ${brandPrimaryBg}`}
+                    >
                       <span>{t.ibf.summaryTitle}</span>
                       {focusZoneId && (
                         <button
@@ -1628,28 +1744,30 @@ export function WorkbenchApp() {
                             setFocusZoneId(null);
                             setResetViewSignal((n) => n + 1);
                           }}
-                          className="text-[11px] font-medium text-[var(--accent-cyan)] hover:underline"
+                          className="rounded bg-white/20 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-white/30"
                         >
                           {t.ibf.clearFilter}
                         </button>
                       )}
                     </div>
-                    <div className="grid grid-cols-3 border-y border-slate-700/70 bg-slate-800/90 px-3 py-1 text-[11px] font-semibold text-cyan-200">
+                    <div className="grid grid-cols-3 border-b border-slate-200 bg-slate-100 px-3 py-1 text-[11px] font-bold text-slate-700">
                       <span className="col-span-2">{t.ibf.colMunicipality}</span>
                       <span className="text-right">{t.ibf.colZones}</span>
                     </div>
-                    <div className="grid grid-cols-3 items-center px-3 py-2 text-xs text-slate-100">
-                      <span className="col-span-2 font-medium">
+                    <div className="grid grid-cols-3 items-center px-3 py-2 text-xs text-slate-900">
+                      <span className="col-span-2 font-semibold">
                         {cityName} · {t.ibf.allBasins}
                       </span>
-                      <span className="text-right font-mono tabular-nums text-cyan-200">
+                      <span
+                        className={`text-right font-mono font-bold tabular-nums ${brandAccentText}`}
+                      >
                         {cityConfig.risk_zones.features.length}
                       </span>
                     </div>
                   </div>
 
-                  <div className="hud-glass flex overflow-hidden rounded-xl shadow-2xl">
-                    <div className="flex w-[104px] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-slate-950/40">
+                  <div className="flex overflow-hidden rounded-xl border border-slate-200 bg-white/95 shadow-lg">
+                    <div className="flex w-[104px] shrink-0 flex-col border-r border-slate-200 bg-slate-50">
                       {(
                         [
                           ["existing", t.ibf.tabs.existing],
@@ -1661,10 +1779,10 @@ export function WorkbenchApp() {
                           key={tabKey}
                           type="button"
                           onClick={() => setIbfTab(tabKey)}
-                          className={`border-b border-[var(--border-subtle)] px-2.5 py-2.5 text-left text-xs font-semibold leading-snug transition last:border-b-0 ${
+                          className={`border-b border-slate-200 px-2.5 py-2.5 text-left text-xs font-bold leading-snug transition last:border-b-0 ${
                             ibfTab === tabKey
-                              ? "bg-[var(--accent-cyan)]/90 text-slate-950"
-                              : "text-slate-300 hover:bg-slate-800/60"
+                              ? `${brandAccentBg} text-white`
+                              : "text-slate-700 hover:bg-slate-100"
                           }`}
                         >
                           {label}
@@ -1672,19 +1790,19 @@ export function WorkbenchApp() {
                       ))}
                     </div>
 
-                    <div className="flex-1 p-3 text-xs">
+                    <div className="flex-1 p-3 text-xs text-slate-900">
                       {ibfTab === "existing" && (
                         <div className="space-y-2">
                           <div>
-                            <div className="flex items-center justify-between text-[11px] font-medium text-slate-300">
+                            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700">
                               <span>{t.ibf.riskScoreLabel}</span>
-                              <span className="font-mono font-bold text-white tabular-nums">
+                              <span className="font-mono font-bold text-slate-900 tabular-nums">
                                 {(ibf?.overall_risk_score ?? 5.5).toFixed(2)}
                               </span>
                             </div>
-                            <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                            <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-200">
                               <div
-                                className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500"
+                                className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-amber-500 to-rose-600"
                                 style={{
                                   width: `${Math.min(
                                     100,
@@ -1695,20 +1813,20 @@ export function WorkbenchApp() {
                             </div>
                           </div>
 
-                          <div className="space-y-1.5 border-t border-slate-700/60 pt-2">
+                          <div className="space-y-1.5 border-t border-slate-200 pt-2">
                             {[
                               [t.ibf.hazardExposure, ibf?.hazard_exposure ?? 6.5, "#d9532f"],
-                              [t.ibf.vulnerability, ibf?.vulnerability ?? 5.2, "#e5a93c"],
-                              [t.ibf.copingDeficit, ibf?.lack_of_coping_capacity ?? 4.0, "#56b4d3"],
+                              [t.ibf.vulnerability, ibf?.vulnerability ?? 5.2, "#d97706"],
+                              [t.ibf.copingDeficit, ibf?.lack_of_coping_capacity ?? 4.0, isGov ? "#164e87" : "#0e7490"],
                             ].map(([label, score, barColor]) => (
                               <div key={String(label)}>
-                                <div className="flex items-center justify-between text-[11px] text-slate-300">
+                                <div className="flex items-center justify-between text-[11px] text-slate-700">
                                   <span>{label}</span>
-                                  <span className="font-mono tabular-nums text-slate-200">
+                                  <span className="font-mono font-semibold tabular-nums text-slate-900">
                                     {Number(score).toFixed(1)}
                                   </span>
                                 </div>
-                                <div className="mt-0.5 h-1 w-full rounded-full bg-slate-800">
+                                <div className="mt-0.5 h-1.5 w-full rounded-full bg-slate-200">
                                   <div
                                     className="h-full rounded-full"
                                     style={{
@@ -1725,13 +1843,15 @@ export function WorkbenchApp() {
 
                       {ibfTab === "exposed" && (
                         <div className="space-y-2">
-                          <div className="text-[11px] text-slate-400">
+                          <div className="text-[11px] font-medium text-slate-600">
                             {t.ibf.exposedHouseholds}
                           </div>
-                          <div className="font-mono text-2xl font-bold text-[var(--accent-cyan-bright)] tabular-nums">
+                          <div
+                            className={`font-mono text-2xl font-bold tabular-nums ${brandAccentText}`}
+                          >
                             {totalExposedHouseholds.toLocaleString()}
                           </div>
-                          <div className="space-y-1 border-t border-slate-700/60 pt-2 text-[11px] text-slate-300">
+                          <div className="space-y-1 border-t border-slate-200 pt-2 text-[11px] text-slate-700">
                             {cityConfig.risk_zones.features.slice(0, 3).map((feat) => {
                               const p = feat.properties || {};
                               return (
@@ -1739,12 +1859,12 @@ export function WorkbenchApp() {
                                   key={String(p.zone_id)}
                                   type="button"
                                   onClick={() => setFocusZoneId(String(p.zone_id))}
-                                  className="flex w-full items-center justify-between rounded px-1 py-0.5 text-left hover:bg-slate-800/70"
+                                  className="flex w-full items-center justify-between rounded px-1.5 py-1 text-left hover:bg-slate-100"
                                 >
-                                  <span className="truncate pr-2">
+                                  <span className="truncate pr-2 font-medium text-slate-800">
                                     {lang === "zh" ? p.name_zh : p.name_en}
                                   </span>
-                                  <span className="font-mono tabular-nums text-amber-300">
+                                  <span className="font-mono font-bold tabular-nums text-[#b91c1c]">
                                     {Number(p.exposed_households || 0).toLocaleString()}
                                   </span>
                                 </button>
@@ -1756,23 +1876,23 @@ export function WorkbenchApp() {
 
                       {ibfTab === "impacted" && (
                         <div className="space-y-2">
-                          <div className="text-[11px] text-slate-400">
+                          <div className="text-[11px] font-medium text-slate-600">
                             {t.ibf.impactedSubTitle}
                           </div>
                           <div className="grid grid-cols-2 gap-2">
-                            <div className="rounded-lg bg-slate-900/80 p-2">
-                              <div className="text-[11px] text-slate-400">
+                            <div className="rounded-lg bg-slate-100 p-2">
+                              <div className="text-[11px] text-slate-600">
                                 {t.ibf.activeCrowdSignals}
                               </div>
-                              <div className="mt-0.5 font-mono text-lg font-bold text-rose-300 tabular-nums">
+                              <div className="mt-0.5 font-mono text-lg font-bold text-[#b91c1c] tabular-nums">
                                 {incidentKpis.verified + incidentKpis.responding}
                               </div>
                             </div>
-                            <div className="rounded-lg bg-slate-900/80 p-2">
-                              <div className="text-[11px] text-slate-400">
+                            <div className="rounded-lg bg-slate-100 p-2">
+                              <div className="text-[11px] text-slate-600">
                                 {t.workbench.kpiPending}
                               </div>
-                              <div className="mt-0.5 font-mono text-lg font-bold text-amber-300 tabular-nums">
+                              <div className="mt-0.5 font-mono text-lg font-bold text-[#92400e] tabular-nums">
                                 {incidentKpis.pending}
                               </div>
                             </div>
@@ -1780,9 +1900,9 @@ export function WorkbenchApp() {
                           <button
                             type="button"
                             onClick={() => handleSwitchModule("incidents")}
-                            className="w-full rounded-lg border border-cyan-400/40 bg-cyan-500/15 py-1.5 text-center text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25"
+                            className={`w-full rounded-lg py-1.5 text-center text-xs font-semibold text-white transition hover:brightness-110 ${brandAccentBg}`}
                           >
-                            {t.rail.incidents} →
+                            {isGov ? t.rail.incidents : t.rail.fieldQueue} →
                           </button>
                         </div>
                       )}
@@ -1790,14 +1910,14 @@ export function WorkbenchApp() {
                   </div>
 
                   {/* Unobtrusive Future Risk Data Baseline Note */}
-                  <div className="hud-glass rounded-lg px-2.5 py-1.5 text-[11px] text-slate-300">
+                  <div className="rounded-lg bg-white/95 px-2.5 py-1.5 text-[11px] font-medium text-slate-700 shadow-sm">
                     {t.ibf.baselineBadge}
                   </div>
                 </div>
 
                 {/* 5-Tier Colored Risk Pill Stack */}
-                <div className="hud-glass pointer-events-auto rounded-xl p-2 shadow-xl xl:w-[158px]">
-                  <div className="mb-1.5 text-[11px] font-semibold text-slate-200">
+                <div className="pointer-events-auto rounded-xl border border-slate-200 bg-white/95 p-2 shadow-lg xl:w-[158px]">
+                  <div className="mb-1.5 text-[11px] font-bold text-slate-800">
                     {t.ibf.riskTierStackTitle}
                   </div>
                   <div className="flex flex-wrap gap-1.5 xl:flex-col">
@@ -1814,16 +1934,16 @@ export function WorkbenchApp() {
                             )
                           }
                           style={{ backgroundColor: tier.color }}
-                          className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1 text-left shadow-sm transition ${tier.textClass} ${
+                          className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1 text-left shadow-xs transition ${tier.textClass} ${
                             active
-                              ? "ring-2 ring-white scale-[1.02]"
+                              ? "ring-2 ring-slate-900 scale-[1.02]"
                               : "opacity-95 hover:opacity-100"
                           }`}
                         >
                           <span className="font-mono text-xs font-bold tabular-nums sm:text-sm">
                             {count.toLocaleString()}
                           </span>
-                          <span className="text-[11px] font-medium leading-tight">
+                          <span className="text-[11px] font-semibold leading-tight">
                             {t.riskTiers[tier.key]}
                           </span>
                         </button>
@@ -1833,10 +1953,10 @@ export function WorkbenchApp() {
                 </div>
               </div>
 
-              {/* Top-Right Legend & Opacity */}
+              {/* Top-Right Light Legend & Opacity */}
               <div className="pointer-events-auto absolute right-3 top-[116px] z-20 hidden w-[216px] flex-col gap-2.5 sm:flex">
-                <div className="hud-glass rounded-xl p-3 text-xs shadow-xl">
-                  <div className="font-semibold tracking-wide text-slate-200">
+                <div className="rounded-xl border border-slate-200 bg-white/95 p-3 text-xs text-slate-900 shadow-lg">
+                  <div className="font-bold tracking-wide text-slate-900">
                     {t.ibf.legendRiskScore}
                   </div>
                   <div className="mt-2 space-y-1.5">
@@ -1845,7 +1965,7 @@ export function WorkbenchApp() {
                         key={tier.key}
                         className="flex items-center justify-between text-[11px]"
                       >
-                        <span className="text-slate-300">
+                        <span className="text-slate-700">
                           {t.riskTiers[tier.key]} ({tier.range})
                         </span>
                         <span
@@ -1857,8 +1977,8 @@ export function WorkbenchApp() {
                   </div>
                 </div>
 
-                <div className="hud-glass rounded-xl p-3 text-xs shadow-xl">
-                  <div className="font-semibold tracking-wide text-slate-200">
+                <div className="rounded-xl border border-slate-200 bg-white/95 p-3 text-xs text-slate-900 shadow-lg">
+                  <div className="font-bold tracking-wide text-slate-900">
                     {t.ibf.legendFloodDepth}
                   </div>
                   <div className="mt-2 grid grid-cols-3 overflow-hidden rounded-md text-center text-[11px] font-semibold">
@@ -1872,18 +1992,18 @@ export function WorkbenchApp() {
                       {t.ibf.depthLow}
                     </div>
                   </div>
-                  <div className="mt-2.5 flex items-center justify-between border-t border-slate-700/60 pt-2">
+                  <div className="mt-2.5 flex items-center justify-between border-t border-slate-200 pt-2">
                     <button
                       type="button"
                       onClick={() => setShowRiskZones((v) => !v)}
-                      className={`flex items-center gap-1 text-[11px] font-medium ${
-                        showRiskZones ? "text-[var(--accent-cyan)]" : "text-slate-400"
+                      className={`flex items-center gap-1 text-[11px] font-bold ${
+                        showRiskZones ? brandAccentText : "text-slate-500"
                       }`}
                     >
                       <Layers className="h-3.5 w-3.5" />
                       <span>{t.ibf.riskLayerToggle}</span>
                     </button>
-                    <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                    <span className="font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
                       {Math.round(riskOpacity * 100)}%
                     </span>
                   </div>
@@ -1894,24 +2014,28 @@ export function WorkbenchApp() {
                     step={0.05}
                     value={riskOpacity}
                     onChange={(e) => setRiskOpacity(Number(e.target.value))}
-                    className="mt-1 w-full accent-[#56b4d3]"
+                    className={`mt-1 w-full ${
+                      isGov ? "accent-[#c82333]" : "accent-[#0e7490]"
+                    }`}
                   />
                 </div>
               </div>
 
-              {/* 7-Day Forecast Timeline Scrubber */}
+              {/* 7-Day Forecast Timeline Scrubber (Unified Light Style) */}
               {dailyForecast.length > 0 && (
-                <div className="hud-glass pointer-events-auto absolute bottom-3 left-1/2 z-20 hidden w-[min(640px,calc(100%-32px))] -translate-x-1/2 rounded-xl px-3 py-2 shadow-2xl sm:block">
-                  <div className="flex items-center justify-between text-[11px] text-slate-300">
-                    <span className="font-semibold text-slate-200">
+                <div className="pointer-events-auto absolute bottom-3 left-1/2 z-20 hidden w-[min(640px,calc(100%-32px))] -translate-x-1/2 rounded-xl border border-slate-200 bg-white/95 px-3 py-2.5 text-slate-900 shadow-xl sm:block">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-slate-900">
                       {t.ibf.timelineTitle}
                     </span>
                     {activeDay && (
                       <span
-                        className={`rounded px-2 py-0.5 font-semibold ${
+                        className={`rounded px-2 py-0.5 font-bold ${
                           activeDay.mode === "activate"
-                            ? "bg-rose-500/25 text-rose-200"
-                            : "bg-sky-500/20 text-cyan-200"
+                            ? "bg-rose-100 text-[#991b1b]"
+                            : isGov
+                            ? "bg-blue-100 text-[#164e87]"
+                            : "bg-teal-100 text-[#0c4a6e]"
                         }`}
                       >
                         {activeDay.mode === "activate"
@@ -1934,15 +2058,17 @@ export function WorkbenchApp() {
                           onClick={() => setSelectedForecastIndex(idx)}
                           className={`rounded-lg border px-2 py-1.5 text-center transition ${
                             isSelected
-                              ? "border-[var(--accent-cyan-bright)] bg-sky-500/30 text-white ring-1 ring-[var(--accent-cyan)]"
+                              ? isGov
+                                ? "border-[#c82333] bg-[#c82333] text-white shadow-xs"
+                                : "border-[#0e7490] bg-[#0e7490] text-white shadow-xs"
                               : isActivate
-                              ? "border-rose-400/70 bg-rose-600/35 text-rose-100 hover:bg-rose-600/45"
+                              ? "border-rose-300 bg-rose-50 text-[#991b1b] hover:bg-rose-100"
                               : isWatchRain
-                              ? "border-amber-400/50 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25"
-                              : "border-slate-700/60 bg-slate-900/60 text-slate-200 hover:bg-slate-800/80"
+                              ? "border-amber-300 bg-amber-50 text-[#92400e] hover:bg-amber-100"
+                              : "border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100"
                           }`}
                         >
-                          <div className="text-[11px] font-medium opacity-85">
+                          <div className="text-[11px] font-medium">
                             {day.month_en}
                           </div>
                           <div className="font-mono text-sm font-bold tabular-nums leading-tight">
@@ -1963,15 +2089,18 @@ export function WorkbenchApp() {
             </>
           )}
 
-          {/* ==================== MODULE: VISRISK EXPLORER ==================== */}
+          {/* ==================== MODULE: VISRISK EXPLORER (Unified Governance Light BIPAD Style) ==================== */}
           {activeModule === "visrisk" && isGov && (
             <>
-              <aside className="hud-glass hud-scroll pointer-events-auto flex max-h-[54vh] flex-col gap-3.5 overflow-y-auto p-4 md:absolute md:bottom-3 md:left-3 md:top-3 md:z-20 md:max-h-none md:w-[374px] md:rounded-xl md:shadow-2xl">
-                <div className="border-b border-slate-700/60 pb-3">
-                  <h1 className="font-serif text-2xl font-semibold tracking-tight text-white">
+              <aside className="hud-scroll pointer-events-auto flex max-h-[54vh] flex-col gap-3.5 overflow-y-auto border border-slate-200 bg-[#f3f4f6] p-4 text-slate-900 shadow-2xl md:absolute md:bottom-3 md:left-3 md:top-3 md:z-20 md:max-h-none md:w-[374px] md:rounded-xl">
+                <div className="border-b border-slate-200 pb-3">
+                  <div className="inline-flex items-center rounded bg-[#164e87] px-2 py-0.5 text-[11px] font-bold text-white">
+                    VisRisk · {cityName}
+                  </div>
+                  <h1 className="mt-2 font-serif text-2xl font-bold tracking-tight text-slate-900">
                     {t.visrisk.titlePrefix} {cityName}
                   </h1>
-                  <div className="mt-2 flex flex-wrap gap-2.5 text-[11px] text-slate-300">
+                  <div className="mt-2 flex flex-wrap gap-2.5 text-[11px] font-medium text-slate-700">
                     {RISK_TIER_META.map((tier) => (
                       <span key={tier.key} className="flex items-center gap-1">
                         <span
@@ -1985,7 +2114,7 @@ export function WorkbenchApp() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-300">
+                  <label className="block text-xs font-bold text-slate-800">
                     {t.visrisk.returnPeriodLabel}
                   </label>
                   <div className="mt-1.5 grid grid-cols-3 gap-2">
@@ -1996,10 +2125,10 @@ export function WorkbenchApp() {
                           key={rp.period_years}
                           type="button"
                           onClick={() => setReturnPeriodYears(rp.period_years)}
-                          className={`rounded-lg px-2 py-2 text-xs font-semibold tabular-nums transition ${
+                          className={`rounded-lg px-2 py-2 text-xs font-bold tabular-nums transition ${
                             active
-                              ? "bg-sky-500/25 text-cyan-200 ring-1 ring-[var(--accent-cyan)]"
-                              : "bg-slate-900/80 text-slate-300 hover:bg-slate-800"
+                              ? "bg-[#c82333] text-white shadow-xs"
+                              : "border border-slate-200 bg-white text-slate-800 hover:bg-slate-50"
                           }`}
                         >
                           {rp.period_years} {t.visrisk.yearsSuffix}
@@ -2009,8 +2138,8 @@ export function WorkbenchApp() {
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-slate-950/55 p-3">
-                  <div className="text-xs font-semibold text-slate-200">
+                <div className="rounded-xl bg-white p-3.5 shadow-xs">
+                  <div className="text-xs font-bold text-slate-900">
                     {t.visrisk.chartTitle}
                   </div>
                   <div className="mt-3 space-y-2.5">
@@ -2027,24 +2156,24 @@ export function WorkbenchApp() {
                               <span
                                 className={
                                   isSelected
-                                    ? "font-semibold text-[var(--accent-cyan-bright)]"
-                                    : "text-slate-300"
+                                    ? "font-bold text-[#c82333]"
+                                    : "font-medium text-slate-700"
                                 }
                               >
                                 {rp.period_years} {t.visrisk.yearsSuffix}
                               </span>
-                              <span className="font-mono font-semibold tabular-nums text-white">
+                              <span className="font-mono font-bold tabular-nums text-slate-900">
                                 {rp.exposed_households.toLocaleString()}
                               </span>
                             </div>
-                            <div className="h-3.5 w-full rounded bg-slate-800/90 p-0.5">
+                            <div className="h-3.5 w-full rounded bg-slate-100 p-0.5">
                               <div
                                 className="h-full rounded-sm transition-all duration-300"
                                 style={{
                                   width: `${pct}%`,
                                   backgroundColor: isSelected
-                                    ? "#67e8f9"
-                                    : "rgba(103, 232, 249, 0.55)",
+                                    ? "#c82333"
+                                    : "#164e87",
                                 }}
                               />
                             </div>
@@ -2052,7 +2181,7 @@ export function WorkbenchApp() {
                         );
                       })}
                   </div>
-                  <div className="mt-2 flex items-center justify-between border-t border-slate-800 pt-1.5 font-mono text-[11px] text-slate-400 tabular-nums">
+                  <div className="mt-2 flex items-center justify-between border-t border-slate-200 pt-1.5 font-mono text-[11px] text-slate-600 tabular-nums">
                     <span>0</span>
                     <span>
                       {Math.round(maxImpactHouseholds / 2).toLocaleString()}
@@ -2065,17 +2194,17 @@ export function WorkbenchApp() {
                 </div>
 
                 {activeStory && (
-                  <div className="rounded-xl bg-sky-950/50 p-3">
-                    <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--accent-cyan)]">
+                  <div className="rounded-xl bg-white p-3.5 shadow-xs">
+                    <div className="text-[11px] font-bold uppercase tracking-wide text-[#164e87]">
                       {t.visrisk.storyTitle} · {storyStepIndex + 1}/
                       {storySteps.length}
                     </div>
-                    <div className="mt-1 text-sm font-semibold text-white">
+                    <div className="mt-1 text-sm font-bold text-slate-900">
                       {lang === "zh"
                         ? activeStory.title_zh
                         : activeStory.title_en}
                     </div>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-200">
+                    <p className="mt-1 text-xs leading-relaxed text-slate-700">
                       {lang === "zh"
                         ? activeStory.narrative_zh
                         : activeStory.narrative_en}
@@ -2083,12 +2212,12 @@ export function WorkbenchApp() {
                   </div>
                 )}
 
-                <div className="rounded-lg bg-slate-950/40 px-2.5 py-1.5 text-[11px] text-slate-400">
+                <div className="rounded-lg bg-white px-2.5 py-2 text-[11px] font-medium text-slate-600 shadow-xs">
                   {t.ibf.baselineBadge}
                 </div>
 
                 {storySteps.length > 0 && (
-                  <div className="mt-auto flex items-center justify-between border-t border-slate-700/60 pt-3">
+                  <div className="mt-auto flex items-center justify-between border-t border-slate-200 pt-3">
                     <button
                       type="button"
                       onClick={() =>
@@ -2096,7 +2225,7 @@ export function WorkbenchApp() {
                           i === 0 ? storySteps.length - 1 : i - 1
                         )
                       }
-                      className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-600 text-slate-200 hover:bg-slate-800"
+                      className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
                     >
                       <ChevronLeft className="h-4 w-4" />
                     </button>
@@ -2106,10 +2235,10 @@ export function WorkbenchApp() {
                           key={s.step}
                           type="button"
                           onClick={() => setStoryStepIndex(idx)}
-                          className={`flex h-7 w-7 items-center justify-center rounded-full border font-mono text-xs font-semibold tabular-nums transition ${
+                          className={`flex h-7 w-7 items-center justify-center rounded-full border font-mono text-xs font-bold tabular-nums transition ${
                             idx === storyStepIndex
-                              ? "border-white bg-white text-slate-950"
-                              : "border-slate-600 text-slate-300 hover:bg-slate-800"
+                              ? "border-[#164e87] bg-[#164e87] text-white"
+                              : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
                           }`}
                         >
                           {s.step}
@@ -2121,7 +2250,7 @@ export function WorkbenchApp() {
                       onClick={() =>
                         setStoryStepIndex((i) => (i + 1) % storySteps.length)
                       }
-                      className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-600 text-slate-200 hover:bg-slate-800"
+                      className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
                     >
                       <ChevronRight className="h-4 w-4" />
                     </button>
@@ -2130,10 +2259,10 @@ export function WorkbenchApp() {
               </aside>
 
               <div className="pointer-events-auto absolute right-3 top-[116px] z-20 hidden w-[224px] flex-col gap-2.5 sm:flex">
-                <div className="hud-glass rounded-xl p-3 text-xs shadow-xl">
-                  <div className="flex items-center justify-between font-semibold text-slate-200">
+                <div className="rounded-xl border border-slate-200 bg-white/95 p-3 text-xs text-slate-900 shadow-lg">
+                  <div className="flex items-center justify-between font-bold text-slate-900">
                     <span>{t.visrisk.opacityTitle}</span>
-                    <span className="font-mono text-[var(--accent-cyan)] tabular-nums">
+                    <span className="font-mono text-[#c82333] tabular-nums">
                       {riskOpacity.toFixed(2)}
                     </span>
                   </div>
@@ -2144,17 +2273,17 @@ export function WorkbenchApp() {
                     step={0.05}
                     value={riskOpacity}
                     onChange={(e) => setRiskOpacity(Number(e.target.value))}
-                    className="mt-2 w-full accent-[#56b4d3]"
+                    className="mt-2 w-full accent-[#c82333]"
                   />
-                  <div className="mt-1 flex justify-between font-mono text-[11px] text-slate-400">
+                  <div className="mt-1 flex justify-between font-mono text-[11px] text-slate-600">
                     <span>0</span>
                     <span>0.5</span>
                     <span>1</span>
                   </div>
                 </div>
 
-                <div className="hud-glass rounded-xl p-3 text-xs shadow-xl">
-                  <div className="font-semibold tracking-wide text-slate-200">
+                <div className="rounded-xl border border-slate-200 bg-white/95 p-3 text-xs text-slate-900 shadow-lg">
+                  <div className="font-bold tracking-wide text-slate-900">
                     {t.ibf.legendFloodDepth}
                   </div>
                   <div className="mt-2 grid grid-cols-3 overflow-hidden rounded-md text-center text-[11px] font-semibold">
@@ -2174,7 +2303,7 @@ export function WorkbenchApp() {
                       setFocusZoneId(null);
                       setResetViewSignal((n) => n + 1);
                     }}
-                    className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-600 bg-slate-800/80 py-1.5 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
+                    className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 py-1.5 text-[11px] font-bold text-slate-800 hover:bg-slate-100"
                   >
                     <RotateCcw className="h-3 w-3" />
                     <span>{t.visrisk.resetView}</span>
@@ -2184,25 +2313,25 @@ export function WorkbenchApp() {
             </>
           )}
 
-          {/* ==================== MODULE: SETTINGS OVERLAY (Governance Only) ==================== */}
+          {/* ==================== MODULE: SETTINGS OVERLAY (Unified Governance Light BIPAD Style) ==================== */}
           {activeModule === "settings" && isGov && (
-            <div className="hud-scroll absolute inset-0 z-40 overflow-y-auto bg-[#091423]/95 p-4 backdrop-blur-md md:p-6">
+            <div className="hud-scroll absolute inset-0 z-40 overflow-y-auto bg-[#f3f4f6] p-4 text-slate-900 md:p-6">
               <div className="mx-auto grid max-w-5xl items-start gap-5 lg:grid-cols-2">
-                <section className="hud-glass rounded-2xl p-5 shadow-2xl">
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                   <div className="flex items-center gap-2">
-                    <Bot className="h-5 w-5 text-[var(--accent-cyan)]" />
-                    <h2 className="text-base font-semibold text-white">
+                    <Bot className="h-5 w-5 text-[#164e87]" />
+                    <h2 className="text-base font-bold text-slate-900">
                       {t.settings.aiTitle}
                     </h2>
                   </div>
-                  <p className="mt-1 text-xs text-slate-400">
+                  <p className="mt-1 text-xs text-slate-600">
                     {t.settings.aiDesc}
                   </p>
 
                   {aiSettings && (
                     <form onSubmit={handleSaveAi} className="mt-4 space-y-4">
                       <div>
-                        <label className="block text-xs font-medium text-slate-300">
+                        <label className="block text-xs font-bold text-slate-800">
                           {t.settings.providerLabel}
                         </label>
                         <div className="mt-2 flex flex-wrap gap-2">
@@ -2212,10 +2341,10 @@ export function WorkbenchApp() {
                                 key={key}
                                 type="button"
                                 onClick={() => handlePresetClick(key)}
-                                className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                                   aiForm.provider === key
-                                    ? "border-[var(--accent-cyan)] bg-[var(--accent-cyan)] font-semibold text-slate-950"
-                                    : "border-slate-700 bg-slate-900/80 text-slate-200 hover:border-slate-500 hover:bg-slate-800"
+                                    ? "border-[#164e87] bg-[#164e87] text-white"
+                                    : "border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100"
                                 }`}
                               >
                                 {preset.label}
@@ -2226,7 +2355,7 @@ export function WorkbenchApp() {
                       </div>
 
                       <div>
-                        <label className="block text-xs font-medium text-slate-300">
+                        <label className="block text-xs font-bold text-slate-800">
                           {t.settings.baseUrlLabel}
                         </label>
                         <input
@@ -2239,12 +2368,12 @@ export function WorkbenchApp() {
                             }))
                           }
                           disabled={aiForm.provider === "rule-only"}
-                          className="mt-1 w-full rounded-lg border border-slate-700 bg-[var(--surface-input)] px-3 py-2 font-mono text-base text-white disabled:opacity-50 md:text-xs"
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-base text-slate-900 disabled:opacity-50 md:text-xs"
                         />
                       </div>
 
                       <div>
-                        <label className="block text-xs font-medium text-slate-300">
+                        <label className="block text-xs font-bold text-slate-800">
                           {t.settings.modelLabel}
                         </label>
                         <input
@@ -2257,20 +2386,20 @@ export function WorkbenchApp() {
                             }))
                           }
                           disabled={aiForm.provider === "rule-only"}
-                          className="mt-1 w-full rounded-lg border border-slate-700 bg-[var(--surface-input)] px-3 py-2 font-mono text-base text-white disabled:opacity-50 md:text-xs"
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-base text-slate-900 disabled:opacity-50 md:text-xs"
                         />
                       </div>
 
                       <div>
                         <div className="flex items-center justify-between">
-                          <label className="block text-xs font-medium text-slate-300">
+                          <label className="block text-xs font-bold text-slate-800">
                             {t.settings.apiKeyLabel}
                           </label>
                           <span
-                            className={`text-[11px] font-medium ${
+                            className={`text-[11px] font-bold ${
                               aiSettings.api_key_configured
-                                ? "text-emerald-300"
-                                : "text-amber-300"
+                                ? "text-[#15803d]"
+                                : "text-[#92400e]"
                             }`}
                           >
                             {aiSettings.api_key_configured
@@ -2289,11 +2418,11 @@ export function WorkbenchApp() {
                           }
                           placeholder={t.settings.apiKeyPlaceholder}
                           disabled={aiForm.provider === "rule-only"}
-                          className="mt-1 w-full rounded-lg border border-slate-700 bg-[var(--surface-input)] px-3 py-2 font-mono text-base text-white placeholder:text-slate-400 disabled:opacity-50 md:text-xs"
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-base text-slate-900 placeholder:text-slate-500 disabled:opacity-50 md:text-xs"
                         />
                       </div>
 
-                      <label className="flex items-center gap-2 text-xs text-slate-300">
+                      <label className="flex items-center gap-2 text-xs font-medium text-slate-800">
                         <input
                           type="checkbox"
                           checked={aiForm.supports_vision}
@@ -2304,7 +2433,7 @@ export function WorkbenchApp() {
                             }))
                           }
                           disabled={aiForm.provider === "rule-only"}
-                          className="h-4 w-4 accent-[#56b4d3]"
+                          className="h-4 w-4 accent-[#164e87]"
                         />
                         <span>{t.settings.visionLabel}</span>
                       </label>
@@ -2313,7 +2442,7 @@ export function WorkbenchApp() {
                         <button
                           type="submit"
                           disabled={savingAi}
-                          className="rounded-lg bg-[var(--accent-cyan)] px-4 py-2 text-xs font-semibold text-slate-950 hover:brightness-110 disabled:opacity-60"
+                          className="rounded-lg bg-[#164e87] px-4 py-2 text-xs font-bold text-white hover:brightness-110 disabled:opacity-60"
                         >
                           {savingAi
                             ? t.settings.saving
@@ -2323,7 +2452,7 @@ export function WorkbenchApp() {
                           type="button"
                           disabled={testingAi}
                           onClick={handleTestAi}
-                          className="rounded-lg border border-[var(--accent-cyan)] px-4 py-2 text-xs font-semibold text-cyan-200 hover:bg-sky-500/15 disabled:opacity-60"
+                          className="rounded-lg border border-[#164e87] bg-white px-4 py-2 text-xs font-bold text-[#164e87] hover:bg-blue-50 disabled:opacity-60"
                         >
                           {testingAi
                             ? t.settings.testing
@@ -2335,11 +2464,11 @@ export function WorkbenchApp() {
                         <div
                           className={`rounded-xl border px-3.5 py-2.5 text-xs ${
                             aiTestResult.ok
-                              ? "border-emerald-500/40 bg-emerald-950/50 text-emerald-200"
-                              : "border-rose-500/40 bg-rose-950/50 text-rose-200"
+                              ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+                              : "border-rose-300 bg-rose-50 text-rose-900"
                           }`}
                         >
-                          <div className="font-semibold">
+                          <div className="font-bold">
                             {aiTestResult.ok ? "OK" : "Failed"}
                             {aiTestResult.latency_ms !== null
                               ? ` (${aiTestResult.latency_ms} ms)`
@@ -2355,21 +2484,21 @@ export function WorkbenchApp() {
                 </section>
 
                 <div className="space-y-5">
-                  <section className="hud-glass rounded-2xl p-5 shadow-2xl">
-                    <h2 className="text-base font-semibold text-white">
+                  <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                    <h2 className="text-base font-bold text-slate-900">
                       {t.settings.languageTitle}
                     </h2>
-                    <p className="mt-1 text-xs text-slate-400">
+                    <p className="mt-1 text-xs text-slate-600">
                       {t.settings.languageDesc}
                     </p>
                     <div className="mt-3 flex gap-3">
                       <button
                         type="button"
                         onClick={() => setLang("en")}
-                        className={`flex-1 rounded-xl border px-4 py-2 text-sm font-medium transition ${
+                        className={`flex-1 rounded-xl border px-4 py-2 text-sm font-bold transition ${
                           lang === "en"
-                            ? "border-[var(--accent-cyan)] bg-sky-500/20 text-cyan-200"
-                            : "border-slate-700 bg-slate-900/70 text-slate-300 hover:bg-slate-800"
+                            ? "border-[#164e87] bg-[#164e87] text-white"
+                            : "border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100"
                         }`}
                       >
                         English (Default)
@@ -2377,10 +2506,10 @@ export function WorkbenchApp() {
                       <button
                         type="button"
                         onClick={() => setLang("zh")}
-                        className={`flex-1 rounded-xl border px-4 py-2 text-sm font-medium transition ${
+                        className={`flex-1 rounded-xl border px-4 py-2 text-sm font-bold transition ${
                           lang === "zh"
-                            ? "border-[var(--accent-cyan)] bg-sky-500/20 text-cyan-200"
-                            : "border-slate-700 bg-slate-900/70 text-slate-300 hover:bg-slate-800"
+                            ? "border-[#164e87] bg-[#164e87] text-white"
+                            : "border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100"
                         }`}
                       >
                         简体中文 (Chinese)
@@ -2388,42 +2517,42 @@ export function WorkbenchApp() {
                     </div>
                   </section>
 
-                  <section className="hud-glass rounded-2xl p-5 shadow-2xl">
-                    <h2 className="text-base font-semibold text-white">
+                  <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                    <h2 className="text-base font-bold text-slate-900">
                       {t.settings.cityTitle}
                     </h2>
-                    <p className="mt-1 text-xs text-slate-400">
+                    <p className="mt-1 text-xs text-slate-600">
                       {t.settings.cityDesc}
                     </p>
 
                     <dl className="mt-4 grid grid-cols-2 gap-3 text-xs">
-                      <div className="rounded-xl bg-slate-900/80 p-3">
-                        <dt className="text-slate-400">{t.settings.cityId}</dt>
-                        <dd className="mt-1 font-mono font-semibold text-white">
+                      <div className="rounded-xl bg-slate-50 p-3">
+                        <dt className="text-slate-600">{t.settings.cityId}</dt>
+                        <dd className="mt-1 font-mono font-bold text-slate-900">
                           {cityConfig.profile.id} ({cityName})
                         </dd>
                       </div>
-                      <div className="rounded-xl bg-slate-900/80 p-3">
-                        <dt className="text-slate-400">
+                      <div className="rounded-xl bg-slate-50 p-3">
+                        <dt className="text-slate-600">
                           {t.settings.timezone}
                         </dt>
-                        <dd className="mt-1 font-mono font-semibold text-white">
+                        <dd className="mt-1 font-mono font-bold text-slate-900">
                           {cityConfig.profile.timezone}
                         </dd>
                       </div>
-                      <div className="rounded-xl bg-slate-900/80 p-3">
-                        <dt className="text-slate-400">
+                      <div className="rounded-xl bg-slate-50 p-3">
+                        <dt className="text-slate-600">
                           {t.settings.riskZonesCount}
                         </dt>
-                        <dd className="mt-1 font-mono font-semibold text-white tabular-nums">
+                        <dd className="mt-1 font-mono font-bold text-slate-900 tabular-nums">
                           {cityConfig.risk_zones.features.length}
                         </dd>
                       </div>
-                      <div className="rounded-xl bg-slate-900/80 p-3">
-                        <dt className="text-slate-400">
+                      <div className="rounded-xl bg-slate-50 p-3">
+                        <dt className="text-slate-600">
                           {t.settings.geeStatus}
                         </dt>
-                        <dd className="mt-1 font-medium text-slate-300">
+                        <dd className="mt-1 font-semibold text-slate-800">
                           {cityConfig.gee_enabled
                             ? "Enabled"
                             : t.settings.geeDisabled}
@@ -2431,18 +2560,18 @@ export function WorkbenchApp() {
                       </div>
                     </dl>
 
-                    <div className="mt-4 rounded-xl bg-slate-900/75 p-3">
-                      <div className="text-xs font-semibold text-slate-200">
+                    <div className="mt-4 rounded-xl bg-slate-50 p-3">
+                      <div className="text-xs font-bold text-slate-900">
                         {t.citizen.hotlinesTitle}
                       </div>
                       <div className="mt-2 flex flex-wrap gap-2">
                         {cityConfig.profile.emergency_hotlines.map((h) => (
                           <span
                             key={h.number}
-                            className="rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200"
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-800"
                           >
                             {lang === "zh" ? h.label_zh : h.label_en}:{" "}
-                            <strong className="font-mono text-cyan-200">
+                            <strong className="font-mono text-[#c82333]">
                               {h.number}
                             </strong>
                           </span>
@@ -2450,15 +2579,15 @@ export function WorkbenchApp() {
                       </div>
                     </div>
 
-                    <div className="mt-4 flex items-center justify-between border-t border-slate-700/60 pt-4">
-                      <span className="text-xs font-semibold text-slate-200">
+                    <div className="mt-4 flex items-center justify-between border-t border-slate-200 pt-4">
+                      <span className="text-xs font-bold text-slate-900">
                         {t.settings.demoToolsTitle}
                       </span>
                       <button
                         type="button"
                         disabled={resettingDemo}
                         onClick={handleResetDemo}
-                        className="flex items-center gap-2 rounded-xl border border-slate-600 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-60"
+                        className="flex items-center gap-2 rounded-xl bg-[#c82333] px-3.5 py-2 text-xs font-bold text-white hover:bg-red-800 disabled:opacity-60"
                       >
                         <RefreshCw
                           className={`h-3.5 w-3.5 ${
@@ -2477,16 +2606,29 @@ export function WorkbenchApp() {
               </div>
             </div>
           )}
+          </div>
+
+          {/* Layer 2 Dedicated Bottom Work-Order Partition (Field Collaborator Only) */}
+          {!isGov && activeModule === "incidents" && (
+            <FieldWorkOrderDock
+              role={(role === "rescue_unit" ? "rescue_unit" : "field_verifier") as FieldRole}
+              cityConfig={cityConfig}
+              pois={pois}
+              advisories={advisories}
+              selectedPoiId={selectedPoi?.id ?? null}
+              onSelectPoi={handleSelectPoi}
+              onReviewAction={handleReviewAction}
+              onRetriage={handleRetriage}
+              onFocusZone={(zoneId) => {
+                setFocusZoneId(zoneId);
+              }}
+              onCreateAdvisory={handleCreateAdvisory}
+            />
+          )}
         </div>
 
-        {/* Right-Edge Vertical Module Rail (White BIPAD Rail in Light Mode / Dark in IbF) */}
-        <aside
-          className={`z-30 flex shrink-0 items-center justify-around px-1 py-1.5 md:w-[68px] md:flex-col md:justify-between md:py-3 ${
-            isLightPortal
-              ? "border-t border-slate-200 bg-white text-slate-600 md:border-l md:border-t-0"
-              : "border-t border-[var(--border-subtle)] bg-[var(--surface-rail)] text-slate-400 md:border-l md:border-t-0"
-          }`}
-        >
+        {/* Right-Edge Vertical Module Rail (Unified White BIPAD/Teal Rail across ALL Modules) */}
+        <aside className="z-30 flex shrink-0 items-center justify-around border-t border-slate-200 bg-white px-1 py-1.5 text-slate-700 md:w-[68px] md:flex-col md:justify-between md:border-l md:border-t-0 md:py-3">
           <div className="flex w-full items-center justify-around gap-1.5 md:flex-col">
             {railItems.map((item) => {
               const Icon = item.icon;
@@ -2498,12 +2640,8 @@ export function WorkbenchApp() {
                   onClick={() => handleSwitchModule(item.key)}
                   className={`relative flex w-full max-w-[74px] flex-col items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-[11px] font-semibold transition md:max-w-none ${
                     active
-                      ? isLightPortal
-                        ? railActiveCls
-                        : "bg-[var(--accent-cyan)]/20 text-[var(--accent-cyan-bright)] ring-1 ring-[var(--accent-cyan)]/50"
-                      : isLightPortal
-                      ? "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                      : "text-slate-400 hover:bg-slate-800/70 hover:text-slate-100"
+                      ? railActiveCls
+                      : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
                   }`}
                 >
                   <Icon className="h-4 w-4" />
@@ -2511,11 +2649,11 @@ export function WorkbenchApp() {
                   {"badge" in item && item.badge > 0 && (
                     <span
                       className={`absolute right-1.5 top-1 rounded-full px-1.5 py-0 text-[11px] font-bold tabular-nums ${
-                        active && isLightPortal
+                        active
                           ? "bg-white text-slate-900"
                           : isGov
                           ? "bg-[#c82333] text-white"
-                          : "bg-amber-400 text-slate-950"
+                          : "bg-[#0e7490] text-white"
                       }`}
                     >
                       {item.badge}
@@ -2529,11 +2667,7 @@ export function WorkbenchApp() {
           <button
             type="button"
             onClick={() => setActiveTier(null)}
-            className={`hidden w-full flex-col items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-[11px] font-medium transition md:flex ${
-              isLightPortal
-                ? "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-                : "text-slate-400 hover:bg-slate-800 hover:text-white"
-            }`}
+            className="hidden w-full flex-col items-center justify-center gap-1 rounded-xl px-1.5 py-2 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 md:flex"
           >
             <LogOut className="h-4 w-4" />
             <span className="truncate">{t.roleGate.switchRole}</span>
@@ -2553,7 +2687,7 @@ export function WorkbenchApp() {
         <CitizenReportModal
           profile={cityConfig.profile}
           coords={fallbackCoords}
-          theme={isLightPortal ? "light" : "dark"}
+          theme="light"
           onRequestMapPick={() => {
             setReportOpen(false);
             setPickingMode(true);

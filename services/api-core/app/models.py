@@ -102,3 +102,19 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     poi: Mapped[HazardPOI | None] = relationship("HazardPOI", back_populates="audit_logs")
+
+
+class ResidentAdvisory(Base):
+    __tablename__ = "resident_advisories"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    city_id: Mapped[str] = mapped_column(String(64), index=True)
+    zone_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    zone_name_en: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    zone_name_zh: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    poi_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    severity: Mapped[str] = mapped_column(String(32), default="warning")
+    title: Mapped[str] = mapped_column(String(200))
+    message: Mapped[str] = mapped_column(Text, default="")
+    issued_by_unit: Mapped[str] = mapped_column(String(120), default="Emergency Rescue Unit")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

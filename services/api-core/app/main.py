@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.city_loader import get_city_profile
 from app.db import SessionLocal, get_db, init_db
-from app.models import AIVerification, AuditLog, HazardPOI
+from app.models import AIVerification, AuditLog, HazardPOI, ResidentAdvisory
 from app.schemas import (
     AISettingsRead,
     AISettingsUpdate,
@@ -23,6 +23,8 @@ from app.schemas import (
     AuditLogRead,
     CorroborateRequest,
     HazardPOIRead,
+    ResidentAdvisoryCreate,
+    ResidentAdvisoryRead,
     ReviewRequest,
 )
 from app.services.ai_gateway import run_ai_triage, test_ai_connection
@@ -501,6 +503,87 @@ def list_audit_logs(limit: int = Query(default=50, ge=1, le=200), db: Session = 
         )
         for log in logs
     ]
+
+
+@app.get("/api/advisories", response_model=list[ResidentAdvisoryRead])
+def list_advisories(
+    limit: int = Query(default=25, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    city = get_city_profile()
+    items = (
+        db.query(ResidentAdvisory)
+        .filter(ResidentAdvisory.city_id == city.id)
+        .order_by(ResidentAdvisory.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    return [
+        ResidentAdvisoryRead(
+            id=item.id,
+            city_id=item.city_id,
+            zone_id=item.zone_id,
+            zone_name_en=item.zone_name_en,
+            zone_name_zh=item.zone_name_zh,
+            poi_id=item.poi_id,
+            severity=item.severity,
+            title=item.title,
+            message=item.message,
+            issued_by_unit=item.issued_by_unit,
+            created_at=item.created_at,
+        )
+        for item in items
+    ]
+
+
+@app.post("/api/advisories", response_model=ResidentAdvisoryRead, status_code=201)
+def create_advisory(body: ResidentAdvisoryCreate, db: Session = Depends(get_db)):
+    city = get_city_profile()
+    matched_zone = None
+    if body.zone_id:
+        for z in city.risk_zones:
+            if z.zone_id == body.zone_id:
+                matched_zone = z
+                break
+
+    item = ResidentAdvisory(
+        city_id=city.id,
+        zone_id=matched_zone.zone_id if matched_zone else body.zone_id,
+        zone_name_en=matched_zone.name_en if matched_zone else None,
+        zone_name_zh=matched_zone.name_zh if matched_zone else None,
+        poi_id=body.poi_id,
+        severity=body.severity,
+        title=body.title.strip(),
+        message=body.message.strip(),
+        issued_by_unit=body.issued_by_unit.strip() or "Emergency Rescue Unit",
+    )
+    db.add(item)
+    db.add(
+        AuditLog(
+            poi_id=body.poi_id,
+            actor_role="rescue_unit",
+            actor_name=item.issued_by_unit,
+            action="resident_advisory",
+            from_status=None,
+            to_status=body.severity,
+            note=f"[{body.severity}] {item.title}",
+        )
+    )
+    db.commit()
+    db.refresh(item)
+    return ResidentAdvisoryRead(
+        id=item.id,
+        city_id=item.city_id,
+        zone_id=item.zone_id,
+        zone_name_en=item.zone_name_en,
+        zone_name_zh=item.zone_name_zh,
+        poi_id=item.poi_id,
+        severity=item.severity,
+        title=item.title,
+        message=item.message,
+        issued_by_unit=item.issued_by_unit,
+        created_at=item.created_at,
+    )
 
 
 @app.get("/api/settings/ai", response_model=AISettingsRead)

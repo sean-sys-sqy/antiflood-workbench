@@ -22,14 +22,6 @@ interface FloodMapProps {
   onPickCoords: (coords: { lat: number; lng: number }) => void;
 }
 
-const STATUS_COLORS: Record<string, string> = {
-  pending_review: "#e5a93c",
-  verified: "#dc2626",
-  responding: "#0284c7",
-  resolved: "#16a34a",
-  rejected: "#64748b",
-};
-
 function pointInRing(lng: number, lat: number, ring: number[][]): boolean {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -76,6 +68,51 @@ function computeFeatureBounds(
     [minLng, minLat],
     [maxLng, maxLat],
   ];
+}
+
+function buildPoiGeoJson(
+  pois: HazardPOI[],
+  selectedPoiId: string | null
+): GeoJSON.FeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: pois.map((poi) => ({
+      type: "Feature",
+      properties: {
+        id: poi.id,
+        status: poi.status,
+        title: poi.title,
+        depth_cm: poi.verification?.estimated_depth_cm ?? poi.reported_depth_cm,
+        priority_score: poi.priority_score,
+        selected: poi.id === selectedPoiId,
+      },
+      geometry: {
+        type: "Point",
+        coordinates: [poi.longitude, poi.latitude],
+      },
+    })),
+  };
+}
+
+function buildPickGeoJson(
+  coords: { lat: number; lng: number } | null
+): GeoJSON.FeatureCollection {
+  if (!coords) {
+    return { type: "FeatureCollection", features: [] };
+  }
+  return {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        properties: {},
+        geometry: {
+          type: "Point",
+          coordinates: [coords.lng, coords.lat],
+        },
+      },
+    ],
+  };
 }
 
 function buildBasinDensityPoints(
@@ -175,11 +212,18 @@ export function FloodMap({
   const { lang } = useI18n();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const markersRef = useRef<maplibregl.Marker[]>([]);
-  const pickMarkerRef = useRef<maplibregl.Marker | null>(null);
   const currentThemeRef = useRef<"dark" | "light">(basemapTheme);
   const styleReadyRef = useRef(false);
+  const lastFlownPoiIdRef = useRef<string | null>(null);
 
+  const poisRef = useRef(pois);
+  poisRef.current = pois;
+  const selectedPoiIdRef = useRef(selectedPoiId);
+  selectedPoiIdRef.current = selectedPoiId;
+  const pickedCoordsRef = useRef(pickedCoords);
+  pickedCoordsRef.current = pickedCoords;
+  const onSelectPoiRef = useRef(onSelectPoi);
+  onSelectPoiRef.current = onSelectPoi;
   const pickingModeRef = useRef(pickingMode);
   pickingModeRef.current = pickingMode;
   const onPickCoordsRef = useRef(onPickCoords);
@@ -200,11 +244,27 @@ export function FloodMap({
     (map: maplibregl.Map) => {
       const { risk_zones } = cityConfig;
 
-      if (map.getLayer("risk-grid-dots")) map.removeLayer("risk-grid-dots");
-      if (map.getLayer("risk-zones-line")) map.removeLayer("risk-zones-line");
-      if (map.getLayer("risk-zones-fill")) map.removeLayer("risk-zones-fill");
-      if (map.getSource("risk-grid-points")) map.removeSource("risk-grid-points");
-      if (map.getSource("risk-zones")) map.removeSource("risk-zones");
+      const layersToRemove = [
+        "pick-point-circle",
+        "pick-point-halo",
+        "pois-circle",
+        "pois-selected-halo",
+        "risk-grid-dots",
+        "risk-zones-line",
+        "risk-zones-fill",
+      ];
+      for (const layerId of layersToRemove) {
+        if (map.getLayer(layerId)) map.removeLayer(layerId);
+      }
+      const sourcesToRemove = [
+        "pick-point-source",
+        "pois-source",
+        "risk-grid-points",
+        "risk-zones",
+      ];
+      for (const sourceId of sourcesToRemove) {
+        if (map.getSource(sourceId)) map.removeSource(sourceId);
+      }
 
       map.addSource("risk-zones", {
         type: "geojson",
@@ -213,6 +273,14 @@ export function FloodMap({
       map.addSource("risk-grid-points", {
         type: "geojson",
         data: buildBasinDensityPoints(risk_zones),
+      });
+      map.addSource("pois-source", {
+        type: "geojson",
+        data: buildPoiGeoJson(poisRef.current, selectedPoiIdRef.current),
+      });
+      map.addSource("pick-point-source", {
+        type: "geojson",
+        data: buildPickGeoJson(pickedCoordsRef.current),
       });
 
       const vis = showRiskRef.current ? "visible" : "none";
@@ -306,6 +374,71 @@ export function FloodMap({
         },
       });
 
+      // Native WebGL POI layers — locked in WebGL coordinates with zero pan lag or drag transition
+      map.addLayer({
+        id: "pois-selected-halo",
+        type: "circle",
+        source: "pois-source",
+        filter: ["==", ["get", "selected"], true],
+        paint: {
+          "circle-radius": 18,
+          "circle-color": "#0284c7",
+          "circle-opacity": 0.28,
+        },
+      });
+
+      map.addLayer({
+        id: "pois-circle",
+        type: "circle",
+        source: "pois-source",
+        paint: {
+          "circle-radius": ["case", ["==", ["get", "selected"], true], 10, 7.5],
+          "circle-color": [
+            "match",
+            ["get", "status"],
+            "verified",
+            "#dc2626",
+            "pending_review",
+            "#e5a93c",
+            "responding",
+            "#0284c7",
+            "resolved",
+            "#16a34a",
+            "#64748b",
+          ],
+          "circle-stroke-width": ["case", ["==", ["get", "selected"], true], 3, 2.2],
+          "circle-stroke-color": [
+            "case",
+            ["==", ["get", "selected"], true],
+            "#0f172a",
+            "#ffffff",
+          ],
+        },
+      });
+
+      map.addLayer({
+        id: "pick-point-halo",
+        type: "circle",
+        source: "pick-point-source",
+        paint: {
+          "circle-radius": 16,
+          "circle-color": "#0284c7",
+          "circle-opacity": 0.28,
+        },
+      });
+
+      map.addLayer({
+        id: "pick-point-circle",
+        type: "circle",
+        source: "pick-point-source",
+        paint: {
+          "circle-radius": 8,
+          "circle-color": "#0284c7",
+          "circle-stroke-width": 2.5,
+          "circle-stroke-color": "#ffffff",
+        },
+      });
+
       if (!popupRef.current) {
         popupRef.current = new maplibregl.Popup({
           closeButton: false,
@@ -338,8 +471,42 @@ export function FloodMap({
       attachFloodLayers(map);
     });
 
+    map.on("mousemove", "pois-circle", (e) => {
+      if (pickingModeRef.current) return;
+      const feat = e.features?.[0];
+      if (!feat || !popupRef.current) return;
+      map.getCanvas().style.cursor = "pointer";
+      const props = feat.properties || {};
+      popupRef.current
+        .setLngLat(e.lngLat)
+        .setHTML(
+          `<div style="font-size:12px;line-height:1.4"><strong>${props.title ?? ""}</strong><br/><span style="opacity:0.8">Depth: ${props.depth_cm ?? "-"} cm · P${props.priority_score ?? "-"}</span></div>`
+        )
+        .addTo(map);
+    });
+
+    map.on("mouseleave", "pois-circle", () => {
+      if (!pickingModeRef.current) {
+        map.getCanvas().style.cursor = "";
+      }
+      popupRef.current?.remove();
+    });
+
+    map.on("click", "pois-circle", (e) => {
+      if (pickingModeRef.current) return;
+      const feat = e.features?.[0];
+      const poiId = feat?.properties?.id ? String(feat.properties.id) : null;
+      if (!poiId) return;
+      const matched = poisRef.current.find((p) => p.id === poiId);
+      if (matched) {
+        onSelectPoiRef.current(matched);
+      }
+    });
+
     map.on("mousemove", "risk-zones-fill", (e) => {
       if (pickingModeRef.current) return;
+      const poiHits = map.queryRenderedFeatures(e.point, { layers: ["pois-circle"] });
+      if (poiHits.length > 0) return;
       const feat = e.features?.[0];
       if (!feat || !popupRef.current) return;
       map.getCanvas().style.cursor = "pointer";
@@ -496,73 +663,35 @@ export function FloodMap({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
-
-    markersRef.current.forEach((m) => m.remove());
-    markersRef.current = [];
-
-    for (const poi of pois) {
-      const el = document.createElement("button");
-      el.type = "button";
-      el.title = poi.title;
-      const isSelected = poi.id === selectedPoiId;
-      const bg = STATUS_COLORS[poi.status] || "#475569";
-      el.style.width = isSelected ? "26px" : "20px";
-      el.style.height = isSelected ? "26px" : "20px";
-      el.style.borderRadius = "9999px";
-      el.style.backgroundColor = bg;
-      el.style.border = isSelected ? "3px solid #0f172a" : "2.5px solid #ffffff";
-      el.style.boxShadow = isSelected
-        ? "0 0 0 5px rgba(2, 132, 199, 0.35), 0 4px 12px rgba(0,0,0,0.4)"
-        : "0 2px 8px rgba(0, 0, 0, 0.45)";
-      el.style.cursor = "pointer";
-      el.style.transition = "transform 140ms ease, box-shadow 140ms ease";
-
-      el.addEventListener("click", (ev) => {
-        if (pickingModeRef.current) return;
-        ev.stopPropagation();
-        onSelectPoi(poi);
-      });
-
-      const marker = new maplibregl.Marker({ element: el })
-        .setLngLat([poi.longitude, poi.latitude])
-        .addTo(map);
-      markersRef.current.push(marker);
+    if (!map || !styleReadyRef.current) return;
+    const src = map.getSource("pois-source") as maplibregl.GeoJSONSource | undefined;
+    if (src) {
+      src.setData(buildPoiGeoJson(pois, selectedPoiId));
     }
-  }, [pois, selectedPoiId, onSelectPoi]);
+  }, [pois, selectedPoiId]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
-    if (pickMarkerRef.current) {
-      pickMarkerRef.current.remove();
-      pickMarkerRef.current = null;
-    }
-    if (pickedCoords) {
-      const el = document.createElement("div");
-      el.style.width = "22px";
-      el.style.height = "22px";
-      el.style.borderRadius = "9999px";
-      el.style.backgroundColor = "#0284c7";
-      el.style.border = "3px solid #ffffff";
-      el.style.boxShadow = "0 0 0 6px rgba(2, 132, 199, 0.35)";
-      pickMarkerRef.current = new maplibregl.Marker({ element: el })
-        .setLngLat([pickedCoords.lng, pickedCoords.lat])
-        .addTo(map);
+    if (!map || !styleReadyRef.current) return;
+    const src = map.getSource("pick-point-source") as maplibregl.GeoJSONSource | undefined;
+    if (src) {
+      src.setData(buildPickGeoJson(pickedCoords));
     }
   }, [pickedCoords]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !selectedPoiId) return;
-    const found = pois.find((p) => p.id === selectedPoiId);
+    if (lastFlownPoiIdRef.current === selectedPoiId) return;
+    lastFlownPoiIdRef.current = selectedPoiId;
+    const found = poisRef.current.find((p) => p.id === selectedPoiId);
     if (found) {
       map.easeTo({
         center: [found.longitude, found.latitude],
         duration: 450,
       });
     }
-  }, [selectedPoiId, pois]);
+  }, [selectedPoiId]);
 
   return (
     <div data-map-theme={basemapTheme} className="h-full w-full">

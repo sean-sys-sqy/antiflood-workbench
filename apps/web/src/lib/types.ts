@@ -202,3 +202,19 @@ export interface AITestResult {
   message: string;
   latency_ms: number | null;
 }
+
+export type AdvisorySeverity = "detour" | "warning" | "evacuate";
+
+export interface ResidentAdvisory {
+  id: string;
+  city_id: string;
+  zone_id: string | null;
+  zone_name_en: string | null;
+  zone_name_zh: string | null;
+  poi_id: string | null;
+  severity: AdvisorySeverity;
+  title: string;
+  message: string;
+  issued_by_unit: string;
+  created_at: string;
+}

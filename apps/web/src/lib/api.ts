@@ -1,10 +1,12 @@
 import type {
+  AdvisorySeverity,
   AISettings,
   AITestResult,
   AuditLogItem,
   CityConfigResponse,
   HazardPOI,
   POIStatus,
+  ResidentAdvisory,
   WeatherResponse,
 } from "./types";
 
@@ -72,6 +74,20 @@ export const api = {
       method: "POST",
     }),
   listAuditLogs: () => apiFetch<AuditLogItem[]>("/api/audit-logs?limit=60"),
+  listAdvisories: () => apiFetch<ResidentAdvisory[]>("/api/advisories?limit=25"),
+  createAdvisory: (payload: {
+    zone_id?: string | null;
+    poi_id?: string | null;
+    severity: AdvisorySeverity;
+    title: string;
+    message: string;
+    issued_by_unit: string;
+  }) =>
+    apiFetch<ResidentAdvisory>("/api/advisories", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
   getAiSettings: () => apiFetch<AISettings>("/api/settings/ai"),
   updateAiSettings: (payload: {
     provider: string;

@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 POIStatus = Literal["pending_review", "verified", "responding", "resolved", "rejected"]
 CorroborationAction = Literal["confirm", "receded"]
+AdvisorySeverity = Literal["detour", "warning", "evacuate"]
 
 
 class AIVerificationRead(BaseModel):
@@ -107,3 +108,26 @@ class AITestResponse(BaseModel):
     model: str
     message: str
     latency_ms: int | None = None
+
+
+class ResidentAdvisoryCreate(BaseModel):
+    zone_id: str | None = None
+    poi_id: str | None = None
+    severity: AdvisorySeverity = "warning"
+    title: str = Field(..., min_length=2, max_length=200)
+    message: str = Field(..., min_length=2, max_length=2000)
+    issued_by_unit: str = Field(default="Emergency Rescue Unit", max_length=120)
+
+
+class ResidentAdvisoryRead(BaseModel):
+    id: str
+    city_id: str
+    zone_id: str | None = None
+    zone_name_en: str | None = None
+    zone_name_zh: str | None = None
+    poi_id: str | None = None
+    severity: str
+    title: str
+    message: str
+    issued_by_unit: str
+    created_at: datetime
