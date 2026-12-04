@@ -1,0 +1,109 @@
+"""Pydantic API schemas."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+POIStatus = Literal["pending_review", "verified", "responding", "resolved", "rejected"]
+CorroborationAction = Literal["confirm", "receded"]
+
+
+class AIVerificationRead(BaseModel):
+    provider: str
+    model: str
+    used_vision: bool
+    credibility_score: int
+    authenticity_status: str
+    estimated_depth_cm: int
+    risk_boost: int
+    weather_precipitation_mm: float
+    exif_present: bool
+    duplicate_detected: bool
+    duplicate_poi_id: str | None = None
+    forensics: dict[str, Any] = Field(default_factory=dict)
+    summary_en: str
+    summary_zh: str
+    recommended_action_en: str
+    recommended_action_zh: str
+    fallback_reason: str | None = None
+    created_at: datetime
+
+
+class HazardPOIRead(BaseModel):
+    id: str
+    city_id: str
+    title: str
+    description: str
+    latitude: float
+    longitude: float
+    reported_depth_cm: int
+    status: str
+    reporter_name: str
+    assigned_unit: str
+    photo_url: str | None = None
+    confirm_count: int
+    receded_count: int
+    risk_zone_id: str | None = None
+    risk_zone_name_en: str | None = None
+    risk_zone_name_zh: str | None = None
+    risk_level: str
+    priority_score: int
+    is_demo_seed: bool
+    created_at: datetime
+    updated_at: datetime
+    verification: AIVerificationRead | None = None
+
+
+class CorroborateRequest(BaseModel):
+    action: CorroborationAction
+    actor_name: str = "Nearby Citizen"
+
+
+class ReviewRequest(BaseModel):
+    status: POIStatus
+    actor_role: str = "command_admin"
+    actor_name: str = "Duty Moderator"
+    assigned_unit: str | None = None
+    note: str = ""
+
+
+class AuditLogRead(BaseModel):
+    id: str
+    poi_id: str | None = None
+    poi_title: str | None = None
+    actor_role: str
+    actor_name: str
+    action: str
+    from_status: str | None = None
+    to_status: str | None = None
+    note: str
+    created_at: datetime
+
+
+class AISettingsRead(BaseModel):
+    provider: str
+    base_url: str
+    model: str
+    supports_vision: bool
+    api_key_configured: bool
+    api_key_masked: str
+    presets: dict[str, dict[str, Any]]
+
+
+class AISettingsUpdate(BaseModel):
+    provider: str
+    base_url: str
+    model: str
+    api_key: str | None = None
+    supports_vision: bool = False
+
+
+class AITestResponse(BaseModel):
+    ok: bool
+    provider: str
+    model: str
+    message: str
+    latency_ms: int | None = None

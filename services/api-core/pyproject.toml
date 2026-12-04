@@ -1,0 +1,26 @@
+[project]
+name = "antiflood-api-core"
+version = "0.1.0"
+description = "City-agnostic participatory urban flood AI workbench backend"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115.0",
+  "uvicorn[standard]>=0.34.0",
+  "sqlalchemy>=2.0.36",
+  "pydantic>=2.10.0",
+  "pydantic-settings>=2.7.0",
+  "pyyaml>=6.0.2",
+  "shapely>=2.0.7",
+  "pillow>=11.1.0",
+  "httpx>=0.28.1",
+  "python-multipart>=0.0.20",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
