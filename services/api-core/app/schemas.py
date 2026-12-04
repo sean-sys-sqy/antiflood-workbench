@@ -56,11 +56,13 @@ class HazardPOIRead(BaseModel):
     created_at: datetime
     updated_at: datetime
     verification: AIVerificationRead | None = None
+    user_vote: CorroborationAction | None = None
 
 
 class CorroborateRequest(BaseModel):
     action: CorroborationAction
     actor_name: str = "Nearby Citizen"
+    device_token: str | None = Field(default=None, max_length=64)
 
 
 class ReviewRequest(BaseModel):

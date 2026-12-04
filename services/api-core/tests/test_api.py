@@ -242,3 +242,56 @@ def test_resident_advisories_crud(client: TestClient):
 
     logs = client.get("/api/audit-logs").json()
     assert any(log["action"] == "resident_advisory" for log in logs)
+
+
+def test_corroborate_mutual_exclusion_switch_and_cancel(client: TestClient):
+    pois = client.get("/api/pois?view=citizen").json()
+    assert len(pois) >= 1
+    target = pois[0]
+    poi_id = target["id"]
+    c0 = target["confirm_count"]
+    r0 = target["receded_count"]
+    token = "dev-test-mutex-001"
+
+    # 1. Confirm increments confirm_count and sets user_vote = 'confirm'
+    r1 = client.post(
+        f"/api/pois/{poi_id}/corroborate",
+        json={"action": "confirm", "device_token": token},
+    )
+    assert r1.status_code == 200
+    d1 = r1.json()
+    assert d1["confirm_count"] == c0 + 1
+    assert d1["receded_count"] == r0
+    assert d1["user_vote"] == "confirm"
+
+    # 2. Switching to 'receded' decrements confirm_count (-1) and increments receded_count (+1)
+    r2 = client.post(
+        f"/api/pois/{poi_id}/corroborate",
+        json={"action": "receded", "device_token": token},
+    )
+    assert r2.status_code == 200
+    d2 = r2.json()
+    assert d2["confirm_count"] == c0
+    assert d2["receded_count"] == r0 + 1
+    assert d2["user_vote"] == "receded"
+
+    # 3. Clicking 'receded' again toggles it off and decrements receded_count back to baseline
+    r3 = client.post(
+        f"/api/pois/{poi_id}/corroborate",
+        json={"action": "receded", "device_token": token},
+    )
+    assert r3.status_code == 200
+    d3 = r3.json()
+    assert d3["confirm_count"] == c0
+    assert d3["receded_count"] == r0
+    assert d3["user_vote"] is None
+
+    # 4. Voting again persists user_vote in GET /api/pois?device_token=...
+    client.post(
+        f"/api/pois/{poi_id}/corroborate",
+        json={"action": "confirm", "device_token": token},
+    )
+    listed = client.get(f"/api/pois?view=citizen&device_token={token}").json()
+    matched = next(item for item in listed if item["id"] == poi_id)
+    assert matched["user_vote"] == "confirm"
+    assert matched["confirm_count"] == c0 + 1

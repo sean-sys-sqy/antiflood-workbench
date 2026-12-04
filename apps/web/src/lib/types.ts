@@ -162,6 +162,7 @@ export interface HazardPOI {
   created_at: string;
   updated_at: string;
   verification: AIVerification | null;
+  user_vote?: "confirm" | "receded" | null;
 }
 
 export interface AuditLogItem {

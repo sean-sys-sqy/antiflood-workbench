@@ -35,7 +35,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useI18n } from "@/i18n/context";
-import { api, resolveAssetUrl } from "@/lib/api";
+import { api, getOrCreateDeviceToken, resolveAssetUrl } from "@/lib/api";
 import type {
   AdvisorySeverity,
   AISettings,
@@ -162,9 +162,10 @@ export function WorkbenchApp() {
   const loadAll = useCallback(async () => {
     try {
       setLoadError(null);
+      const deviceToken = getOrCreateDeviceToken();
       const [cfg, allPois, logs, aiCfg, advList] = await Promise.all([
         api.getCityConfig(),
-        api.listPois("workbench"),
+        api.listPois("workbench", deviceToken || undefined),
         api.listAuditLogs(),
         api.getAiSettings(),
         api.listAdvisories().catch(() => [] as ResidentAdvisory[]),
@@ -333,13 +334,29 @@ export function WorkbenchApp() {
     action: "confirm" | "receded"
   ) => {
     try {
-      const updated = await api.corroboratePoi(poiId, action);
+      const prevVote = pois.find((p) => p.id === poiId)?.user_vote ?? null;
+      const deviceToken = getOrCreateDeviceToken();
+      const updated = await api.corroboratePoi(
+        poiId,
+        action,
+        deviceToken || undefined
+      );
       setPois((prev) => prev.map((p) => (p.id === poiId ? updated : p)));
       const logs = await api.listAuditLogs();
       setAuditLogs(logs);
-      showToast(
-        action === "confirm" ? t.citizen.confirmBtn : t.citizen.recededBtn
-      );
+      if (updated.user_vote === null) {
+        showToast(t.citizen.voteCancelled);
+      } else if (prevVote && prevVote !== action) {
+        showToast(
+          action === "confirm"
+            ? t.citizen.voteSwitchedConfirm
+            : t.citizen.voteSwitchedReceded
+        );
+      } else {
+        showToast(
+          action === "confirm" ? t.citizen.confirmBtn : t.citizen.recededBtn
+        );
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Action failed");
     }
@@ -753,8 +770,13 @@ export function WorkbenchApp() {
               <div className="mt-3 flex gap-2">
                 <button
                   type="button"
+                  aria-pressed={selectedPoi.user_vote === "confirm"}
                   onClick={() => handleCorroborate(selectedPoi.id, "confirm")}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-100"
+                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                    selectedPoi.user_vote === "confirm"
+                      ? "border-[#c82333] bg-[#c82333] text-white shadow-xs"
+                      : "border-rose-200 bg-rose-50 text-[#991b1b] hover:bg-rose-100"
+                  }`}
                 >
                   <ThumbsUp className="h-3.5 w-3.5" />
                   <span className="tabular-nums">
@@ -763,8 +785,13 @@ export function WorkbenchApp() {
                 </button>
                 <button
                   type="button"
+                  aria-pressed={selectedPoi.user_vote === "receded"}
                   onClick={() => handleCorroborate(selectedPoi.id, "receded")}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                    selectedPoi.user_vote === "receded"
+                      ? "border-[#15803d] bg-[#15803d] text-white shadow-xs"
+                      : "border-emerald-200 bg-emerald-50 text-[#166534] hover:bg-emerald-100"
+                  }`}
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   <span className="tabular-nums">
@@ -772,6 +799,9 @@ export function WorkbenchApp() {
                   </span>
                 </button>
               </div>
+              <p className="mt-1.5 text-center text-[11px] text-slate-600">
+                {t.citizen.voteHint}
+              </p>
             </div>
           )}
 
@@ -1273,7 +1303,11 @@ export function WorkbenchApp() {
                                 onClick={() =>
                                   handleCorroborate(poi.id, "confirm")
                                 }
-                                className="text-[11px] font-semibold uppercase text-slate-600 hover:text-slate-900"
+                                className={`text-[11px] uppercase ${
+                                  poi.user_vote === "confirm"
+                                    ? "font-bold text-[#c82333]"
+                                    : "font-semibold text-slate-600 hover:text-slate-900"
+                                }`}
                               >
                                 {t.bipad.corroborateLink} (✓{poi.confirm_count})
                               </button>

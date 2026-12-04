@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -118,3 +118,20 @@ class ResidentAdvisory(Base):
     message: Mapped[str] = mapped_column(Text, default="")
     issued_by_unit: Mapped[str] = mapped_column(String(120), default="Emergency Rescue Unit")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class POIVote(Base):
+    __tablename__ = "poi_votes"
+    __table_args__ = (
+        UniqueConstraint("poi_id", "device_token", name="uq_poi_vote_device"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    poi_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("hazard_pois.id", ondelete="CASCADE"), index=True
+    )
+    device_token: Mapped[str] = mapped_column(String(64), index=True)
+    vote: Mapped[str] = mapped_column(String(16))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )

@@ -14,6 +14,25 @@ export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ||
   "http://localhost:8000";
 
+const DEVICE_TOKEN_STORAGE_KEY = "antiflood_device_token";
+
+export function getOrCreateDeviceToken(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    let token = window.localStorage.getItem(DEVICE_TOKEN_STORAGE_KEY);
+    if (!token) {
+      token =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `dev-${Math.random().toString(36).slice(2)}-${Date.now()}`;
+      window.localStorage.setItem(DEVICE_TOKEN_STORAGE_KEY, token);
+    }
+    return token;
+  } catch {
+    return "browser-session-device";
+  }
+}
+
 export function resolveAssetUrl(path: string | null): string | null {
   if (!path) return null;
   if (path.startsWith("http://") || path.startsWith("https://")) return path;
@@ -41,18 +60,29 @@ export const api = {
         : "";
     return apiFetch<WeatherResponse>(`/api/weather${qs}`);
   },
-  listPois: (view: "citizen" | "workbench") =>
-    apiFetch<HazardPOI[]>(`/api/pois?view=${view}`),
+  listPois: (view: "citizen" | "workbench", deviceToken?: string) => {
+    const qs = deviceToken
+      ? `?view=${view}&device_token=${encodeURIComponent(deviceToken)}`
+      : `?view=${view}`;
+    return apiFetch<HazardPOI[]>(`/api/pois${qs}`);
+  },
   createPoi: (formData: FormData) =>
     apiFetch<HazardPOI>("/api/pois", {
       method: "POST",
       body: formData,
     }),
-  corroboratePoi: (poiId: string, action: "confirm" | "receded") =>
+  corroboratePoi: (
+    poiId: string,
+    action: "confirm" | "receded",
+    deviceToken?: string
+  ) =>
     apiFetch<HazardPOI>(`/api/pois/${poiId}/corroborate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action }),
+      body: JSON.stringify({
+        action,
+        ...(deviceToken ? { device_token: deviceToken } : {}),
+      }),
     }),
   reviewPoi: (
     poiId: string,

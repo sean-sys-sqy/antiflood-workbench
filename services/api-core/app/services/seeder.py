@@ -7,11 +7,12 @@ import json
 from sqlalchemy.orm import Session
 
 from app.city_loader import CityProfile
-from app.models import AIVerification, AuditLog, HazardPOI, ResidentAdvisory
+from app.models import AIVerification, AuditLog, HazardPOI, POIVote, ResidentAdvisory
 
 
 def seed_city_demo_data(db: Session, city: CityProfile, force_reset: bool = False) -> int:
     if force_reset:
+        db.query(POIVote).delete()
         db.query(AuditLog).delete()
         db.query(AIVerification).delete()
         db.query(HazardPOI).delete()

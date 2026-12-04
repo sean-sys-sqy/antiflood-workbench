@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.city_loader import get_city_profile
 from app.db import SessionLocal, get_db, init_db
-from app.models import AIVerification, AuditLog, HazardPOI, ResidentAdvisory
+from app.models import AIVerification, AuditLog, HazardPOI, POIVote, ResidentAdvisory
 from app.schemas import (
     AISettingsRead,
     AISettingsUpdate,
@@ -74,7 +74,7 @@ upload_dir = settings.resolved_upload_dir
 app.mount("/uploads", StaticFiles(directory=str(upload_dir)), name="uploads")
 
 
-def _serialize_poi(poi: HazardPOI) -> HazardPOIRead:
+def _serialize_poi(poi: HazardPOI, user_vote: str | None = None) -> HazardPOIRead:
     ver_read: AIVerificationRead | None = None
     if poi.verification:
         v = poi.verification
@@ -126,6 +126,7 @@ def _serialize_poi(poi: HazardPOI) -> HazardPOIRead:
         created_at=poi.created_at,
         updated_at=poi.updated_at,
         verification=ver_read,
+        user_vote=user_vote if user_vote in ("confirm", "receded") else None,
     )
 
 
@@ -166,6 +167,7 @@ async def get_weather(
 def list_pois(
     status: str | None = Query(default=None),
     view: str = Query(default="workbench"),
+    device_token: str | None = Query(default=None, max_length=64),
     db: Session = Depends(get_db),
 ):
     city = get_city_profile()
@@ -180,11 +182,24 @@ def list_pois(
         query = query.filter(HazardPOI.status.in_(PUBLIC_STATUSES))
 
     pois = query.order_by(HazardPOI.priority_score.desc(), HazardPOI.created_at.desc()).all()
-    return [_serialize_poi(p) for p in pois]
+    votes_by_poi: dict[str, str] = {}
+    token = device_token.strip() if device_token else ""
+    if token:
+        vote_rows = (
+            db.query(POIVote)
+            .filter(POIVote.device_token == token)
+            .all()
+        )
+        votes_by_poi = {row.poi_id: row.vote for row in vote_rows}
+    return [_serialize_poi(p, user_vote=votes_by_poi.get(p.id)) for p in pois]
 
 
 @app.get("/api/pois/{poi_id}", response_model=HazardPOIRead)
-def get_poi(poi_id: str, db: Session = Depends(get_db)):
+def get_poi(
+    poi_id: str,
+    device_token: str | None = Query(default=None, max_length=64),
+    db: Session = Depends(get_db),
+):
     poi = (
         db.query(HazardPOI)
         .options(joinedload(HazardPOI.verification))
@@ -193,7 +208,17 @@ def get_poi(poi_id: str, db: Session = Depends(get_db)):
     )
     if not poi:
         raise HTTPException(status_code=404, detail="POI not found")
-    return _serialize_poi(poi)
+    token = device_token.strip() if device_token else ""
+    user_vote: str | None = None
+    if token:
+        existing = (
+            db.query(POIVote)
+            .filter(POIVote.poi_id == poi.id, POIVote.device_token == token)
+            .first()
+        )
+        if existing:
+            user_vote = existing.vote
+    return _serialize_poi(poi, user_vote=user_vote)
 
 
 @app.post("/api/pois", response_model=HazardPOIRead, status_code=201)
@@ -338,26 +363,76 @@ def corroborate_poi(
     if not poi:
         raise HTTPException(status_code=404, detail="POI not found")
 
-    if body.action == "confirm":
-        poi.confirm_count += 1
-        poi.priority_score = min(100, poi.priority_score + 2)
+    token = body.device_token.strip() if body.device_token else ""
+    resulting_vote: str | None = body.action
+    audit_action = f"corroborate_{body.action}"
+    note = ""
+
+    if token:
+        existing = (
+            db.query(POIVote)
+            .filter(POIVote.poi_id == poi.id, POIVote.device_token == token)
+            .first()
+        )
+        if existing is None:
+            db.add(POIVote(poi_id=poi.id, device_token=token, vote=body.action))
+            if body.action == "confirm":
+                poi.confirm_count += 1
+                poi.priority_score = min(100, poi.priority_score + 2)
+            else:
+                poi.receded_count += 1
+            resulting_vote = body.action
+            audit_action = f"corroborate_{body.action}"
+            note = f"Citizen marked '{body.action}' (confirm={poi.confirm_count}, receded={poi.receded_count})."
+        elif existing.vote == body.action:
+            db.delete(existing)
+            if body.action == "confirm":
+                poi.confirm_count = max(0, poi.confirm_count - 1)
+                poi.priority_score = max(0, poi.priority_score - 2)
+            else:
+                poi.receded_count = max(0, poi.receded_count - 1)
+            resulting_vote = None
+            audit_action = f"corroborate_cancel_{body.action}"
+            note = f"Citizen cancelled '{body.action}' (confirm={poi.confirm_count}, receded={poi.receded_count})."
+        else:
+            prev_vote = existing.vote
+            existing.vote = body.action
+            if body.action == "receded":
+                poi.confirm_count = max(0, poi.confirm_count - 1)
+                poi.receded_count += 1
+                poi.priority_score = max(0, poi.priority_score - 2)
+            else:
+                poi.receded_count = max(0, poi.receded_count - 1)
+                poi.confirm_count += 1
+                poi.priority_score = min(100, poi.priority_score + 2)
+            resulting_vote = body.action
+            audit_action = f"corroborate_switch_{body.action}"
+            note = (
+                f"Citizen switched '{prev_vote}' -> '{body.action}' "
+                f"(confirm={poi.confirm_count}, receded={poi.receded_count})."
+            )
     else:
-        poi.receded_count += 1
+        if body.action == "confirm":
+            poi.confirm_count += 1
+            poi.priority_score = min(100, poi.priority_score + 2)
+        else:
+            poi.receded_count += 1
+        note = f"Citizen marked '{body.action}' (confirm={poi.confirm_count}, receded={poi.receded_count})."
 
     db.add(
         AuditLog(
             poi_id=poi.id,
             actor_role="citizen",
             actor_name=body.actor_name.strip() or "Nearby Citizen",
-            action=f"corroborate_{body.action}",
+            action=audit_action,
             from_status=poi.status,
             to_status=poi.status,
-            note=f"Citizen marked '{body.action}' (confirm={poi.confirm_count}, receded={poi.receded_count}).",
+            note=note,
         )
     )
     db.commit()
     db.refresh(poi)
-    return _serialize_poi(poi)
+    return _serialize_poi(poi, user_vote=resulting_vote)
 
 
 @app.patch("/api/pois/{poi_id}/review", response_model=HazardPOIRead)
