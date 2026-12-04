@@ -67,6 +67,7 @@ This document preserves the architectural review findings, edge cases, and close
 - **Sentinel-1 SAR Limitations for Flash Urban Pluvial Floods**: Sentinel-1 has a 6–12 day revisit cycle and suffers radar shadow/layover noise in dense high-rise urban cores, whereas most urban pluvial flooding drains within 2–12 hours.
 - **v0.3 Calibration**:
   - **Pre-Disaster Baseline (High Value)**: Use GEE (`FABDEM` / `SRTM` + `TWI` / `HAND` + `ESA WorldCover` / `Dynamic World` imperviousness) to asynchronously compute static flood-susceptibility layers and export cached GeoJSON/PMTiles for offline/no-GEE environments.
+  - **Multi-Layer Exposure & Community Risk Calculation (v0.3+)**: Combine GEE hydrological hazard layers with **gridded population rasters (`WorldPop` / `GHSL` 100m)** and **community / residential polygon features (小区面要素 / OSM building footprints & municipal neighborhood boundaries)** to compute accurate per-community `exposed_households`, vulnerability indices, and IbF impact thresholds rather than relying on static demo baseline figures.
   - **Post-Disaster Calibration**: Anchor urban blackspot databases primarily on **verified crowd POI clusters + observed rainfall + drainage duration**; reserve Sentinel-1 SAR for multi-day riverine/basin inundation events.
 
 ---

@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
   --bg-canvas: #091423;
   --surface-rail: #0d1b2d;
   --surface-glass: rgba(13, 27, 45, 0.88);
@@ -15,6 +15,10 @@
   --accent-cyan: #56b4d3;
   --accent-cyan-bright: #67e8f9;
   --accent-amber: #e8a838;
+  --bipad-crimson: #d93848;
+  --bipad-navy: #164e87;
+  --field-teal: #0e7490;
+  --citizen-sky: #0284c7;
   --risk-very-high: #b91c1c;
   --risk-high: #c2411c;
   --risk-medium: #e5a93c;
@@ -51,7 +55,7 @@ body {
   border: 1px solid var(--border-subtle);
 }
 
-/* Subtle dark scrollbar */
+/* Subtle scrollbar */
 .hud-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -60,15 +64,15 @@ body {
   background: transparent;
 }
 .hud-scroll::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.28);
+  background: rgba(148, 163, 184, 0.35);
   border-radius: 9999px;
 }
 .hud-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.45);
+  background: rgba(148, 163, 184, 0.55);
 }
 
 /* MapLibre Dark Command Controls & Popups */
-.maplibregl-ctrl-group {
+[data-map-theme="dark"] .maplibregl-ctrl-group {
   background-color: var(--surface-rail) !important;
   border: 1px solid var(--border-subtle) !important;
   box-shadow: 0 8px 24px rgba(2, 6, 23, 0.45) !important;
@@ -76,36 +80,36 @@ body {
   overflow: hidden;
 }
 
-.maplibregl-ctrl-group button {
+[data-map-theme="dark"] .maplibregl-ctrl-group button {
   background-color: transparent !important;
   color: var(--text-primary) !important;
   border-bottom: 1px solid var(--border-subtle) !important;
 }
 
-.maplibregl-ctrl-group button:last-child {
+[data-map-theme="dark"] .maplibregl-ctrl-group button:last-child {
   border-bottom: none !important;
 }
 
-.maplibregl-ctrl-group button:hover {
+[data-map-theme="dark"] .maplibregl-ctrl-group button:hover {
   background-color: rgba(86, 180, 211, 0.16) !important;
 }
 
-.maplibregl-ctrl-group .maplibregl-ctrl-icon {
+[data-map-theme="dark"] .maplibregl-ctrl-group .maplibregl-ctrl-icon {
   filter: invert(0.92);
 }
 
-.maplibregl-ctrl-attrib {
+[data-map-theme="dark"] .maplibregl-ctrl-attrib {
   background: rgba(9, 20, 35, 0.78) !important;
   color: #cbd5e1 !important;
   font-size: 11px !important;
   border-radius: 6px 0 0 0 !important;
 }
 
-.maplibregl-ctrl-attrib a {
+[data-map-theme="dark"] .maplibregl-ctrl-attrib a {
   color: #7dd3fc !important;
 }
 
-.maplibregl-popup-content {
+[data-map-theme="dark"] .maplibregl-popup-content {
   background: rgba(13, 27, 45, 0.95) !important;
   color: #f1f5f9 !important;
   border: 1px solid rgba(86, 180, 211, 0.4) !important;
@@ -114,8 +118,51 @@ body {
   box-shadow: 0 10px 28px rgba(2, 6, 23, 0.55) !important;
 }
 
-.maplibregl-popup-tip {
+[data-map-theme="dark"] .maplibregl-popup-tip {
   border-top-color: rgba(13, 27, 45, 0.95) !important;
+}
+
+/* MapLibre Light BIPAD / Civic Controls & Popups */
+[data-map-theme="light"] .maplibregl-ctrl-group {
+  background-color: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14) !important;
+  border-radius: 8px !important;
+  overflow: hidden;
+}
+
+[data-map-theme="light"] .maplibregl-ctrl-group button {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+}
+
+[data-map-theme="light"] .maplibregl-ctrl-group button:last-child {
+  border-bottom: none !important;
+}
+
+[data-map-theme="light"] .maplibregl-ctrl-group button:hover {
+  background-color: #f1f5f9 !important;
+}
+
+[data-map-theme="light"] .maplibregl-ctrl-attrib {
+  background: rgba(255, 255, 255, 0.88) !important;
+  color: #334155 !important;
+  font-size: 11px !important;
+  border-radius: 6px 0 0 0 !important;
+}
+
+[data-map-theme="light"] .maplibregl-ctrl-attrib a {
+  color: #0369a1 !important;
+}
+
+[data-map-theme="light"] .maplibregl-popup-content {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border: 1px solid #cbd5e1 !important;
+  border-radius: 8px !important;
+  padding: 8px 10px !important;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

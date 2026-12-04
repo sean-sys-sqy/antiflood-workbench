@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { CityConfigResponse, HazardPOI } from "@/lib/types";
@@ -24,9 +24,9 @@ interface FloodMapProps {
 
 const STATUS_COLORS: Record<string, string> = {
   pending_review: "#e5a93c",
-  verified: "#c93338",
-  responding: "#56b4d3",
-  resolved: "#6da34d",
+  verified: "#dc2626",
+  responding: "#0284c7",
+  resolved: "#16a34a",
   rejected: "#64748b",
 };
 
@@ -45,35 +45,9 @@ function pointInRing(lng: number, lat: number, ring: number[][]): boolean {
   return inside;
 }
 
-function buildBasinDensityPoints(
-  collection: GeoJSON.FeatureCollection
-): GeoJSON.FeatureCollection {
-  const points: GeoJSON.Feature[] = [];
-  for (const feat of collection.features) {
-    if (!feat.geometry || feat.geometry.type !== "Polygon") continue;
-    const ring = feat.geometry.coordinates[0];
-    const bounds = computeFeatureBounds(feat);
-    if (!bounds || !ring) continue;
-    const [[minLng, minLat], [maxLng, maxLat]] = bounds;
-    const steps = 6;
-    for (let ix = 1; ix < steps; ix++) {
-      for (let iy = 1; iy < steps; iy++) {
-        const lng = minLng + ((maxLng - minLng) * ix) / steps;
-        const lat = minLat + ((maxLat - minLat) * iy) / steps;
-        if (pointInRing(lng, lat, ring)) {
-          points.push({
-            type: "Feature",
-            properties: feat.properties || {},
-            geometry: { type: "Point", coordinates: [lng, lat] },
-          });
-        }
-      }
-    }
-  }
-  return { type: "FeatureCollection", features: points };
-}
-
-function computeFeatureBounds(feature: GeoJSON.Feature): [[number, number], [number, number]] | null {
+function computeFeatureBounds(
+  feature: GeoJSON.Feature
+): [[number, number], [number, number]] | null {
   if (!feature.geometry) return null;
   const coords: number[][] = [];
   const collect = (arr: unknown) => {
@@ -104,6 +78,85 @@ function computeFeatureBounds(feature: GeoJSON.Feature): [[number, number], [num
   ];
 }
 
+function buildBasinDensityPoints(
+  collection: GeoJSON.FeatureCollection
+): GeoJSON.FeatureCollection {
+  const points: GeoJSON.Feature[] = [];
+  for (const feat of collection.features) {
+    if (!feat.geometry || feat.geometry.type !== "Polygon") continue;
+    const ring = feat.geometry.coordinates[0];
+    const bounds = computeFeatureBounds(feat);
+    if (!bounds || !ring) continue;
+    const [[minLng, minLat], [maxLng, maxLat]] = bounds;
+    const steps = 6;
+    for (let ix = 1; ix < steps; ix++) {
+      for (let iy = 1; iy < steps; iy++) {
+        const lng = minLng + ((maxLng - minLng) * ix) / steps;
+        const lat = minLat + ((maxLat - minLat) * iy) / steps;
+        if (pointInRing(lng, lat, ring)) {
+          points.push({
+            type: "Feature",
+            properties: feat.properties || {},
+            geometry: { type: "Point", coordinates: [lng, lat] },
+          });
+        }
+      }
+    }
+  }
+  return { type: "FeatureCollection", features: points };
+}
+
+function buildRasterFallbackStyle(
+  cityConfig: CityConfigResponse,
+  theme: "dark" | "light"
+): maplibregl.StyleSpecification {
+  const { map: m } = cityConfig.profile;
+  const tiles =
+    theme === "dark" && m.dark_basemap_tiles?.length
+      ? m.dark_basemap_tiles
+      : m.basemap_tiles;
+  const sources: maplibregl.StyleSpecification["sources"] = {
+    "raster-base": {
+      type: "raster",
+      tiles,
+      tileSize: 256,
+      maxzoom: 16,
+      attribution: m.attribution,
+    },
+  };
+  const layers: maplibregl.StyleSpecification["layers"] = [
+    { id: "raster-base-layer", type: "raster", source: "raster-base" },
+  ];
+  if (theme === "dark" && m.dark_reference_tiles?.length) {
+    sources["raster-ref"] = {
+      type: "raster",
+      tiles: m.dark_reference_tiles,
+      tileSize: 256,
+      maxzoom: 16,
+    };
+    layers.push({
+      id: "raster-ref-layer",
+      type: "raster",
+      source: "raster-ref",
+    });
+  }
+  return { version: 8, sources, layers };
+}
+
+function resolveMapStyle(
+  cityConfig: CityConfigResponse,
+  theme: "dark" | "light"
+): string | maplibregl.StyleSpecification {
+  const { map: m } = cityConfig.profile;
+  if (theme === "dark" && m.dark_style_url) {
+    return m.dark_style_url;
+  }
+  if (theme === "light" && m.light_style_url) {
+    return m.light_style_url;
+  }
+  return buildRasterFallbackStyle(cityConfig, theme);
+}
+
 export function FloodMap({
   cityConfig,
   pois,
@@ -124,7 +177,8 @@ export function FloodMap({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
   const pickMarkerRef = useRef<maplibregl.Marker | null>(null);
-  const mapLoadedRef = useRef(false);
+  const currentThemeRef = useRef<"dark" | "light">(basemapTheme);
+  const styleReadyRef = useRef(false);
 
   const pickingModeRef = useRef(pickingMode);
   pickingModeRef.current = pickingMode;
@@ -132,81 +186,26 @@ export function FloodMap({
   onPickCoordsRef.current = onPickCoords;
   const langRef = useRef(lang);
   langRef.current = lang;
+  const showRiskRef = useRef(showRiskZones);
+  showRiskRef.current = showRiskZones;
+  const opacityRef = useRef(riskOpacity);
+  opacityRef.current = riskOpacity;
+  const rpScaleRef = useRef(returnPeriodScale);
+  rpScaleRef.current = returnPeriodScale;
+  const focusZoneRef = useRef(focusZoneId);
+  focusZoneRef.current = focusZoneId;
+  const popupRef = useRef<maplibregl.Popup | null>(null);
 
-  useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
+  const attachFloodLayers = useCallback(
+    (map: maplibregl.Map) => {
+      const { risk_zones } = cityConfig;
 
-    const { profile, risk_zones } = cityConfig;
-    const lightTiles = profile.map.basemap_tiles;
-    const darkTiles = profile.map.dark_basemap_tiles?.length
-      ? profile.map.dark_basemap_tiles
-      : lightTiles;
-    const darkRefTiles = profile.map.dark_reference_tiles || [];
+      if (map.getLayer("risk-grid-dots")) map.removeLayer("risk-grid-dots");
+      if (map.getLayer("risk-zones-line")) map.removeLayer("risk-zones-line");
+      if (map.getLayer("risk-zones-fill")) map.removeLayer("risk-zones-fill");
+      if (map.getSource("risk-grid-points")) map.removeSource("risk-grid-points");
+      if (map.getSource("risk-zones")) map.removeSource("risk-zones");
 
-    const sources: maplibregl.StyleSpecification["sources"] = {
-      "basemap-dark": {
-        type: "raster",
-        tiles: darkTiles,
-        tileSize: 256,
-        attribution: profile.map.attribution,
-      },
-      "basemap-light": {
-        type: "raster",
-        tiles: lightTiles,
-        tileSize: 256,
-        attribution: profile.map.attribution,
-      },
-    };
-    const layers: maplibregl.StyleSpecification["layers"] = [
-      {
-        id: "basemap-dark-layer",
-        type: "raster",
-        source: "basemap-dark",
-        layout: {
-          visibility: basemapTheme === "dark" ? "visible" : "none",
-        },
-      },
-      {
-        id: "basemap-light-layer",
-        type: "raster",
-        source: "basemap-light",
-        layout: {
-          visibility: basemapTheme === "light" ? "visible" : "none",
-        },
-      },
-    ];
-    if (darkRefTiles.length > 0) {
-      sources["basemap-dark-ref"] = {
-        type: "raster",
-        tiles: darkRefTiles,
-        tileSize: 256,
-      };
-      layers.push({
-        id: "basemap-dark-ref-layer",
-        type: "raster",
-        source: "basemap-dark-ref",
-        layout: {
-          visibility: basemapTheme === "dark" ? "visible" : "none",
-        },
-      });
-    }
-
-    const style: maplibregl.StyleSpecification = {
-      version: 8,
-      sources,
-      layers,
-    };
-
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style,
-      center: profile.map.center,
-      zoom: profile.map.zoom,
-    });
-    map.addControl(new maplibregl.NavigationControl(), "top-right");
-
-    map.on("load", () => {
-      mapLoadedRef.current = true;
       map.addSource("risk-zones", {
         type: "geojson",
         data: risk_zones,
@@ -215,10 +214,20 @@ export function FloodMap({
         type: "geojson",
         data: buildBasinDensityPoints(risk_zones),
       });
+
+      const vis = showRiskRef.current ? "visible" : "none";
+      const fillOpacity = Math.min(
+        0.82,
+        Math.max(0, opacityRef.current * 0.38 * rpScaleRef.current)
+      );
+      const lineOpacity = Math.min(1, Math.max(0.18, opacityRef.current));
+      const dotOpacity = Math.min(0.85, Math.max(0.1, opacityRef.current * 0.72));
+
       map.addLayer({
         id: "risk-zones-fill",
         type: "fill",
         source: "risk-zones",
+        layout: { visibility: vis },
         paint: {
           "fill-color": [
             "match",
@@ -235,15 +244,17 @@ export function FloodMap({
             "#2563eb",
             "#2563eb",
           ],
-          "fill-opacity": Math.min(0.88, Math.max(0, riskOpacity * 0.44 * returnPeriodScale)),
+          "fill-opacity": fillOpacity,
         },
       });
+
       map.addLayer({
         id: "risk-grid-dots",
         type: "circle",
         source: "risk-grid-points",
+        layout: { visibility: vis },
         paint: {
-          "circle-radius": 3.5,
+          "circle-radius": 3.2,
           "circle-color": [
             "match",
             ["coalesce", ["get", "risk_tier"], ["get", "risk_level"]],
@@ -252,66 +263,104 @@ export function FloodMap({
             "high",
             "#f97316",
             "medium",
-            "#facc15",
+            "#f59e0b",
             "low",
-            "#84cc16",
-            "#60a5fa",
+            "#65a30d",
+            "#3b82f6",
           ],
-          "circle-opacity": Math.min(0.85, Math.max(0.1, riskOpacity * 0.75)),
+          "circle-opacity": dotOpacity,
         },
       });
+
       map.addLayer({
         id: "risk-zones-line",
         type: "line",
         source: "risk-zones",
+        layout: { visibility: vis },
         paint: {
           "line-color": [
-            "match",
-            ["coalesce", ["get", "risk_tier"], ["get", "risk_level"]],
-            "very_high",
-            "#fca5a5",
-            "high",
-            "#fdba74",
-            "medium",
-            "#fde68a",
-            "low",
-            "#bef264",
-            "#93c5fd",
+            "case",
+            ["==", ["get", "zone_id"], focusZoneRef.current ?? ""],
+            "#0284c7",
+            [
+              "match",
+              ["coalesce", ["get", "risk_tier"], ["get", "risk_level"]],
+              "very_high",
+              "#b91c1c",
+              "high",
+              "#c2411c",
+              "medium",
+              "#d97706",
+              "low",
+              "#4d7c0f",
+              "#1d4ed8",
+            ],
           ],
-          "line-width": 1.6,
-          "line-opacity": Math.min(1, Math.max(0.15, riskOpacity)),
+          "line-width": [
+            "case",
+            ["==", ["get", "zone_id"], focusZoneRef.current ?? ""],
+            3.2,
+            1.6,
+          ],
+          "line-opacity": lineOpacity,
         },
       });
 
-      const popup = new maplibregl.Popup({
-        closeButton: false,
-        closeOnClick: false,
-      });
+      if (!popupRef.current) {
+        popupRef.current = new maplibregl.Popup({
+          closeButton: false,
+          closeOnClick: false,
+        });
+      }
+    },
+    [cityConfig]
+  );
 
-      map.on("mousemove", "risk-zones-fill", (e) => {
-        if (pickingModeRef.current) return;
-        const feat = e.features?.[0];
-        if (!feat) return;
-        map.getCanvas().style.cursor = "pointer";
-        const props = feat.properties || {};
-        const name =
-          langRef.current === "zh"
-            ? props.name_zh || props.name_en
-            : props.name_en || props.name_zh;
-        popup
-          .setLngLat(e.lngLat)
-          .setHTML(
-            `<div style="font-size:12px;line-height:1.45"><strong>${name}</strong><br/><span style="color:#94a3b8">Hazard: ${props.hazard_score ?? "-"} | TWI: ${props.twi_score ?? "-"} | +${props.priority_boost ?? 0}</span></div>`
-          )
-          .addTo(map);
-      });
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
 
-      map.on("mouseleave", "risk-zones-fill", () => {
-        if (!pickingModeRef.current) {
-          map.getCanvas().style.cursor = "";
-        }
-        popup.remove();
-      });
+    const { profile } = cityConfig;
+    const initialStyle = resolveMapStyle(cityConfig, basemapTheme);
+    currentThemeRef.current = basemapTheme;
+
+    const map = new maplibregl.Map({
+      container: containerRef.current,
+      style: initialStyle,
+      center: profile.map.center,
+      zoom: profile.map.zoom,
+      maxZoom: 19,
+      minZoom: 4,
+    });
+    map.addControl(new maplibregl.NavigationControl(), "top-right");
+
+    map.on("style.load", () => {
+      styleReadyRef.current = true;
+      attachFloodLayers(map);
+    });
+
+    map.on("mousemove", "risk-zones-fill", (e) => {
+      if (pickingModeRef.current) return;
+      const feat = e.features?.[0];
+      if (!feat || !popupRef.current) return;
+      map.getCanvas().style.cursor = "pointer";
+      const props = feat.properties || {};
+      const name =
+        langRef.current === "zh"
+          ? props.name_zh || props.name_en
+          : props.name_en || props.name_zh;
+      popupRef.current
+        .setLngLat(e.lngLat)
+        .setHTML(
+          `<div style="font-size:12px;line-height:1.45"><strong>${name}</strong><br/><span style="opacity:0.78">Hazard: ${props.hazard_score ?? "-"} | TWI: ${props.twi_score ?? "-"} | +${props.priority_boost ?? 0}</span></div>`
+        )
+        .addTo(map);
+    });
+
+    map.on("mouseleave", "risk-zones-fill", () => {
+      if (!pickingModeRef.current) {
+        map.getCanvas().style.cursor = "";
+      }
+      popupRef.current?.remove();
     });
 
     map.on("click", (e) => {
@@ -323,60 +372,50 @@ export function FloodMap({
       }
     });
 
+    const resizeObserver = new ResizeObserver(() => {
+      map.resize();
+    });
+    resizeObserver.observe(containerRef.current);
+
     mapRef.current = map;
     return () => {
+      resizeObserver.disconnect();
+      popupRef.current?.remove();
+      popupRef.current = null;
       map.remove();
       mapRef.current = null;
-      mapLoadedRef.current = false;
+      styleReadyRef.current = false;
     };
-  }, [cityConfig]);
+  }, [cityConfig, attachFloodLayers]);
 
-  // Toggle dark/light basemap layers without resetting GeoJSON layers
+  // Switch between crisp Light (Liberty) and Dark (Fiord) vector styles
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapLoadedRef.current) return;
-    if (map.getLayer("basemap-dark-layer")) {
-      map.setLayoutProperty(
-        "basemap-dark-layer",
-        "visibility",
-        basemapTheme === "dark" ? "visible" : "none"
-      );
-    }
-    if (map.getLayer("basemap-dark-ref-layer")) {
-      map.setLayoutProperty(
-        "basemap-dark-ref-layer",
-        "visibility",
-        basemapTheme === "dark" ? "visible" : "none"
-      );
-    }
-    if (map.getLayer("basemap-light-layer")) {
-      map.setLayoutProperty(
-        "basemap-light-layer",
-        "visibility",
-        basemapTheme === "light" ? "visible" : "none"
-      );
-    }
-  }, [basemapTheme]);
+    if (!map || currentThemeRef.current === basemapTheme) return;
+    currentThemeRef.current = basemapTheme;
+    styleReadyRef.current = false;
+    map.setStyle(resolveMapStyle(cityConfig, basemapTheme), { diff: false });
+  }, [basemapTheme, cityConfig]);
 
   // Toggle risk zones visibility & dynamic opacity/return-period scale
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapLoadedRef.current) return;
+    if (!map || !styleReadyRef.current) return;
     const visibility = showRiskZones ? "visible" : "none";
     if (map.getLayer("risk-zones-fill")) {
       map.setLayoutProperty("risk-zones-fill", "visibility", visibility);
-      const effectiveFill = Math.min(
-        0.85,
-        Math.max(0, riskOpacity * 0.48 * returnPeriodScale)
+      map.setPaintProperty(
+        "risk-zones-fill",
+        "fill-opacity",
+        Math.min(0.82, Math.max(0, riskOpacity * 0.38 * returnPeriodScale))
       );
-      map.setPaintProperty("risk-zones-fill", "fill-opacity", effectiveFill);
     }
     if (map.getLayer("risk-zones-line")) {
       map.setLayoutProperty("risk-zones-line", "visibility", visibility);
       map.setPaintProperty(
         "risk-zones-line",
         "line-opacity",
-        Math.min(1, Math.max(0.15, riskOpacity))
+        Math.min(1, Math.max(0.18, riskOpacity))
       );
     }
     if (map.getLayer("risk-grid-dots")) {
@@ -384,7 +423,7 @@ export function FloodMap({
       map.setPaintProperty(
         "risk-grid-dots",
         "circle-opacity",
-        Math.min(0.85, Math.max(0.1, riskOpacity * 0.75))
+        Math.min(0.85, Math.max(0.1, riskOpacity * 0.72))
       );
     }
   }, [showRiskZones, riskOpacity, returnPeriodScale]);
@@ -392,31 +431,31 @@ export function FloodMap({
   // Highlight and fly to focused risk zone
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapLoadedRef.current) return;
+    if (!map || !styleReadyRef.current) return;
 
     if (map.getLayer("risk-zones-line")) {
       map.setPaintProperty("risk-zones-line", "line-width", [
         "case",
         ["==", ["get", "zone_id"], focusZoneId ?? ""],
-        3.5,
+        3.4,
         1.6,
       ]);
       map.setPaintProperty("risk-zones-line", "line-color", [
         "case",
         ["==", ["get", "zone_id"], focusZoneId ?? ""],
-        "#67e8f9",
+        "#0284c7",
         [
           "match",
           ["coalesce", ["get", "risk_tier"], ["get", "risk_level"]],
           "very_high",
-          "#fca5a5",
+          "#b91c1c",
           "high",
-          "#fdba74",
+          "#c2411c",
           "medium",
-          "#fde68a",
+          "#d97706",
           "low",
-          "#bef264",
-          "#93c5fd",
+          "#4d7c0f",
+          "#1d4ed8",
         ],
       ]);
     }
@@ -430,7 +469,7 @@ export function FloodMap({
         if (bounds) {
           map.fitBounds(bounds, {
             padding: { top: 80, bottom: 90, left: 400, right: 250 },
-            maxZoom: 12.6,
+            maxZoom: 12.8,
             duration: 650,
           });
         }
@@ -472,10 +511,10 @@ export function FloodMap({
       el.style.height = isSelected ? "26px" : "20px";
       el.style.borderRadius = "9999px";
       el.style.backgroundColor = bg;
-      el.style.border = isSelected ? "3px solid #67e8f9" : "2px solid #ffffff";
+      el.style.border = isSelected ? "3px solid #0f172a" : "2.5px solid #ffffff";
       el.style.boxShadow = isSelected
-        ? "0 0 0 6px rgba(103, 232, 249, 0.35), 0 4px 12px rgba(0,0,0,0.5)"
-        : "0 2px 8px rgba(0, 0, 0, 0.55)";
+        ? "0 0 0 5px rgba(2, 132, 199, 0.35), 0 4px 12px rgba(0,0,0,0.4)"
+        : "0 2px 8px rgba(0, 0, 0, 0.45)";
       el.style.cursor = "pointer";
       el.style.transition = "transform 140ms ease, box-shadow 140ms ease";
 
@@ -504,9 +543,9 @@ export function FloodMap({
       el.style.width = "22px";
       el.style.height = "22px";
       el.style.borderRadius = "9999px";
-      el.style.backgroundColor = "#56b4d3";
+      el.style.backgroundColor = "#0284c7";
       el.style.border = "3px solid #ffffff";
-      el.style.boxShadow = "0 0 0 6px rgba(86, 180, 211, 0.35)";
+      el.style.boxShadow = "0 0 0 6px rgba(2, 132, 199, 0.35)";
       pickMarkerRef.current = new maplibregl.Marker({ element: el })
         .setLngLat([pickedCoords.lng, pickedCoords.lat])
         .addTo(map);
@@ -525,5 +564,9 @@ export function FloodMap({
     }
   }, [selectedPoiId, pois]);
 
-  return <div ref={containerRef} className="h-full w-full" />;
+  return (
+    <div data-map-theme={basemapTheme} className="h-full w-full">
+      <div ref={containerRef} className="h-full w-full" />
+    </div>
+  );
 }

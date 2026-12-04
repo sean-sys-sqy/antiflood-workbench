@@ -9,14 +9,16 @@ map:
   center: [114.3055, 30.5628]
   zoom: 11.4
   bbox: [113.70, 29.97, 115.08, 31.36]
+  light_style_url: https://tiles.openfreemap.org/styles/liberty
+  dark_style_url: https://tiles.openfreemap.org/styles/fiord
   basemap_tiles:
     - https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}
   dark_basemap_tiles:
     - https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}
   dark_reference_tiles:
     - https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}
-  default_theme: dark
-  attribution: "© Esri © OpenStreetMap contributors"
+  default_theme: light
+  attribution: "© OpenStreetMap contributors © OpenFreeMap"
 
 emergency_hotlines:
   - label_en: Fire & Rescue

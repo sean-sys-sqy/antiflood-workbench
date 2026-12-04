@@ -58,6 +58,8 @@ export interface CityProfileConfig {
     center: [number, number];
     zoom: number;
     bbox: [number, number, number, number];
+    light_style_url?: string;
+    dark_style_url?: string;
     basemap_tiles: string[];
     dark_basemap_tiles?: string[];
     dark_reference_tiles?: string[];
