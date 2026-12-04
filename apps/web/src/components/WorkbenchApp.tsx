@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  CloudOff,
   CloudRain,
   Droplets,
   Globe,
@@ -24,10 +25,12 @@ import {
   Navigation,
   PhoneCall,
   Plus,
+  Radio,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
+  Siren,
   Sliders,
   Sparkles,
   Sun,
@@ -37,8 +40,15 @@ import {
   XCircle,
 } from "lucide-react";
 import { useI18n } from "@/i18n/context";
-import { api, getOrCreateDeviceToken, resolveAssetUrl } from "@/lib/api";
+import {
+  API_BASE_URL,
+  ApiError,
+  api,
+  getOrCreateDeviceToken,
+  resolveAssetUrl,
+} from "@/lib/api";
 import { buildCitizenDirectGuidance } from "@/lib/geo";
+import { flushOfflineQueue, getOfflineQueue } from "@/lib/offlineQueue";
 import type {
   AdvisoryAudience,
   AdvisoryDraftResponse,
@@ -182,6 +192,9 @@ export function WorkbenchApp() {
   const [testingAi, setTestingAi] = useState(false);
   const [aiTestResult, setAiTestResult] = useState<AITestResult | null>(null);
   const [resettingDemo, setResettingDemo] = useState(false);
+  const [sseConnected, setSseConnected] = useState(false);
+  const [offlineQueueCount, setOfflineQueueCount] = useState(0);
+  const [syncingOffline, setSyncingOffline] = useState(false);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -237,6 +250,66 @@ export function WorkbenchApp() {
 
   useEffect(() => {
     loadAll();
+  }, [loadAll]);
+
+  const handleSyncOfflineQueue = useCallback(async () => {
+    setSyncingOffline(true);
+    try {
+      const res = await flushOfflineQueue(api.createPoi);
+      setOfflineQueueCount(res.remaining);
+      if (res.flushed > 0) {
+        await loadAll();
+        showToast(`${t.v02.offlineFlushedToast} (${res.flushed})`);
+      }
+    } finally {
+      setSyncingOffline(false);
+    }
+  }, [loadAll, showToast, t.v02.offlineFlushedToast]);
+
+  useEffect(() => {
+    setOfflineQueueCount(getOfflineQueue().length);
+    const onOnline = () => {
+      if (getOfflineQueue().length > 0) {
+        void handleSyncOfflineQueue();
+      }
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [handleSyncOfflineQueue]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof EventSource === "undefined") {
+      return;
+    }
+    let timerId: number | null = null;
+    const es = new EventSource(`${API_BASE_URL}/api/events`);
+    es.onopen = () => setSseConnected(true);
+    es.onerror = () => setSseConnected(false);
+
+    const scheduleRefresh = () => {
+      if (timerId !== null) window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
+        void loadAll();
+      }, 350);
+    };
+
+    const eventTypes = [
+      "poi_created",
+      "poi_clustered",
+      "poi_voted",
+      "poi_updated",
+      "sos_alert",
+      "advisory_created",
+      "demo_reset",
+    ];
+    for (const evtName of eventTypes) {
+      es.addEventListener(evtName, scheduleRefresh);
+    }
+
+    return () => {
+      if (timerId !== null) window.clearTimeout(timerId);
+      es.close();
+    };
   }, [loadAll]);
 
   const handleSelectTier = useCallback((tier: UserTier) => {
@@ -394,7 +467,8 @@ export function WorkbenchApp() {
   const handleReviewAction = async (
     poi: HazardPOI,
     nextStatus: POIStatus,
-    overrideUnit?: string
+    overrideUnit?: string,
+    overrideNote?: string
   ) => {
     try {
       const wasPending = poi.status === "pending_review";
@@ -403,8 +477,9 @@ export function WorkbenchApp() {
         actor_role: role,
         actor_name: t.workbench.roles[role],
         assigned_unit: overrideUnit ?? (assignedUnitInput || poi.assigned_unit),
-        note: moderatorNoteInput,
+        note: overrideNote ?? moderatorNoteInput,
         auto_broadcast: true,
+        expected_version: poi.version,
       });
       setPois((prev) => prev.map((p) => (p.id === poi.id ? updated : p)));
       setModeratorNoteInput("");
@@ -422,6 +497,11 @@ export function WorkbenchApp() {
         showToast(`${t.status[nextStatus]}: ${poi.title}`);
       }
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        showToast(t.v02.conflict409Toast);
+        await loadAll();
+        return;
+      }
       showToast(err instanceof Error ? err.message : "Update failed");
     }
   };
@@ -776,6 +856,39 @@ export function WorkbenchApp() {
                 <Layers className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">{t.ibf.riskLayerToggle}</span>
               </button>
+
+              {offlineQueueCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handleSyncOfflineQueue()}
+                  disabled={syncingOffline}
+                  className="flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs font-bold text-[#92400e] shadow-sm hover:bg-amber-100"
+                >
+                  <CloudOff className="h-3.5 w-3.5" />
+                  <span>
+                    {syncingOffline
+                      ? t.v02.offlineSyncing
+                      : `${t.v02.offlineQueueBtn} (${offlineQueueCount})`}
+                  </span>
+                </button>
+              )}
+
+              <span
+                className={`hidden items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold shadow-sm sm:flex ${
+                  sseConnected
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+                    : "border-slate-200 bg-white text-slate-600"
+                }`}
+              >
+                <Radio
+                  className={`h-3.5 w-3.5 ${
+                    sseConnected ? "text-emerald-700" : "text-slate-400"
+                  }`}
+                />
+                <span>
+                  {sseConnected ? t.v02.liveSyncOn : t.v02.liveSyncReconnecting}
+                </span>
+              </span>
 
               <button
                 type="button"
@@ -1287,10 +1400,25 @@ export function WorkbenchApp() {
             onClose={() => setReportOpen(false)}
             onCreated={async (created) => {
               setReportOpen(false);
-              setPois((prev) => [created, ...prev]);
+              setPois((prev) =>
+                created.clustered_into_existing
+                  ? prev.some((p) => p.id === created.id)
+                    ? prev.map((p) => (p.id === created.id ? created : p))
+                    : [created, ...prev]
+                  : [created, ...prev]
+              );
               const logs = await api.listAuditLogs();
               setAuditLogs(logs);
-              showToast(t.reportModal.successTitle);
+              showToast(
+                created.clustered_into_existing
+                  ? t.v02.clusteredSuccessToast
+                  : t.reportModal.successTitle
+              );
+            }}
+            onQueuedOffline={() => {
+              setReportOpen(false);
+              setOfflineQueueCount(getOfflineQueue().length);
+              showToast(t.v02.offlineQueuedToast);
             }}
           />
         )}
@@ -1398,6 +1526,17 @@ export function WorkbenchApp() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            <span className="hidden items-center gap-1.5 rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold text-white md:flex">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  sseConnected ? "bg-emerald-400" : "bg-amber-300"
+                }`}
+              />
+              <span>
+                {sseConnected ? t.v02.liveSyncOn : t.v02.liveSyncReconnecting}
+              </span>
+            </span>
+
             <button
               type="button"
               onClick={() =>
@@ -1598,9 +1737,29 @@ export function WorkbenchApp() {
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-start justify-between gap-2">
-                              <h3 className="text-xs font-bold leading-snug text-slate-900">
-                                {poi.title}
-                              </h3>
+                              <div className="min-w-0">
+                                <h3 className="text-xs font-bold leading-snug text-slate-900">
+                                  {poi.title}
+                                </h3>
+                                {(poi.report_track === "sos_emergency" ||
+                                  (poi.report_count ?? 1) > 1) && (
+                                  <div className="mt-1 flex flex-wrap items-center gap-1">
+                                    {poi.report_track === "sos_emergency" && (
+                                      <span className="inline-flex items-center gap-1 rounded bg-[#b91c1c] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                        <Siren className="h-2.5 w-2.5" />
+                                        <span>{t.v02.sosBadge}</span>
+                                      </span>
+                                    )}
+                                    {(poi.report_count ?? 1) > 1 && (
+                                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 tabular-nums">
+                                        {t.v02.clusterBadgePrefix}
+                                        {poi.report_count}{" "}
+                                        {t.v02.clusterBadgeSuffix}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
                               <span className="shrink-0 font-mono text-[11px] font-semibold text-slate-500 tabular-nums">
                                 {poi.verification?.estimated_depth_cm ??
                                   poi.reported_depth_cm}
@@ -2026,7 +2185,7 @@ export function WorkbenchApp() {
                       </div>
 
                       <div className="grid grid-cols-3 gap-2">
-                        <div className="rounded-lg bg-white p-2 ring-1 ring-slate-200/80">
+                        <div className="rounded-lg bg-white p-2">
                           <div className="text-[11px] text-slate-500">
                             {t.workbench.credibility}
                           </div>
@@ -2034,7 +2193,7 @@ export function WorkbenchApp() {
                             {selectedPoi.verification.credibility_score}/100
                           </div>
                         </div>
-                        <div className="rounded-lg bg-white p-2 ring-1 ring-slate-200/80">
+                        <div className="rounded-lg bg-white p-2">
                           <div className="text-[11px] text-slate-500">
                             {t.workbench.priorityBoost}
                           </div>
@@ -2042,7 +2201,7 @@ export function WorkbenchApp() {
                             +{selectedPoi.verification.risk_boost}
                           </div>
                         </div>
-                        <div className="rounded-lg bg-white p-2 ring-1 ring-slate-200/80">
+                        <div className="rounded-lg bg-white p-2">
                           <div className="text-[11px] text-slate-500">
                             {t.workbench.rainfallAtPin}
                           </div>
@@ -2055,45 +2214,75 @@ export function WorkbenchApp() {
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap gap-1.5">
-                        <span className="rounded bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 ring-1 ring-slate-200">
-                          {selectedPoi.verification.used_vision
-                            ? t.workbench.visionUsed
-                            : t.workbench.textForensicsMode}
-                        </span>
-                        <span className="rounded bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 ring-1 ring-slate-200">
-                          {selectedPoi.verification.exif_present
-                            ? t.workbench.exifPresent
-                            : t.workbench.exifMissing}
-                        </span>
-                        {selectedPoi.verification.duplicate_detected ? (
-                          <span className="rounded bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800">
-                            {t.workbench.duplicateAlert}
+                      {/* Hard Evidence Signals */}
+                      <div className="rounded-lg bg-white p-2.5">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                          {t.v02.signalsHardTitle}
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          <span
+                            className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
+                              selectedPoi.verification.exif_present
+                                ? "bg-emerald-100 text-emerald-900"
+                                : "bg-amber-100 text-[#92400e]"
+                            }`}
+                          >
+                            {selectedPoi.verification.exif_present
+                              ? t.v02.hardExifVerified
+                              : t.v02.hardExifMissing}
                           </span>
-                        ) : (
-                          <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                            {t.workbench.uniqueImage}
+                          {selectedPoi.verification.duplicate_detected ? (
+                            <span className="rounded bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-[#991b1b]">
+                              {t.v02.hardDhashDup}
+                            </span>
+                          ) : (
+                            <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
+                              {t.v02.hardDhashUnique}
+                            </span>
+                          )}
+                          <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-800 tabular-nums">
+                            {t.v02.hardClusterCount}:{" "}
+                            {selectedPoi.report_count ?? 1}
                           </span>
-                        )}
+                          {Boolean(
+                            selectedPoi.verification.forensics?.anomaly
+                          ) && (
+                            <span className="rounded bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-[#991b1b]">
+                              {t.v02.hardDepthMismatch}
+                            </span>
+                          )}
+                        </div>
                       </div>
 
-                      <p className="leading-relaxed text-slate-700">
-                        {lang === "zh"
-                          ? selectedPoi.verification.summary_zh
-                          : selectedPoi.verification.summary_en}
-                      </p>
-                      <p className="font-semibold text-[#164e87]">
-                        {lang === "zh"
-                          ? selectedPoi.verification.recommended_action_zh
-                          : selectedPoi.verification.recommended_action_en}
-                      </p>
-
-                      {selectedPoi.verification.fallback_reason && (
-                        <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
-                          {t.workbench.fallbackNotice}:{" "}
-                          {selectedPoi.verification.fallback_reason}
+                      {/* Advisory Signals */}
+                      <div className="space-y-1.5 rounded-lg bg-white p-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-[#0c4a6e]">
+                            {t.v02.signalsAdvisoryTitle}
+                          </span>
+                          <span className="rounded bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-[#0c4a6e]">
+                            {selectedPoi.verification.used_vision
+                              ? t.workbench.visionUsed
+                              : t.workbench.textForensicsMode}
+                          </span>
+                        </div>
+                        <p className="leading-relaxed text-slate-700">
+                          {lang === "zh"
+                            ? selectedPoi.verification.summary_zh
+                            : selectedPoi.verification.summary_en}
                         </p>
-                      )}
+                        <p className="font-semibold text-[#164e87]">
+                          {lang === "zh"
+                            ? selectedPoi.verification.recommended_action_zh
+                            : selectedPoi.verification.recommended_action_en}
+                        </p>
+                        {selectedPoi.verification.fallback_reason && (
+                          <p className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                            {t.workbench.fallbackNotice}:{" "}
+                            {selectedPoi.verification.fallback_reason}
+                          </p>
+                        )}
+                      </div>
                     </div>
                   )}
 
@@ -3397,13 +3586,28 @@ export function WorkbenchApp() {
           onClose={() => setReportOpen(false)}
           onCreated={async (created) => {
             setReportOpen(false);
-            setPois((prev) => [created, ...prev]);
+            setPois((prev) =>
+              created.clustered_into_existing
+                ? prev.some((p) => p.id === created.id)
+                  ? prev.map((p) => (p.id === created.id ? created : p))
+                  : [created, ...prev]
+                : [created, ...prev]
+            );
             setSelectedPoiId(created.id);
             setDetailOpen(true);
             const logs = await api.listAuditLogs();
             setAuditLogs(logs);
-            showToast(t.reportModal.successTitle);
+            showToast(
+              created.clustered_into_existing
+                ? t.v02.clusteredSuccessToast
+                : t.reportModal.successTitle
+            );
             handleSwitchModule("incidents");
+          }}
+          onQueuedOffline={() => {
+            setReportOpen(false);
+            setOfflineQueueCount(getOfflineQueue().length);
+            showToast(t.v02.offlineQueuedToast);
           }}
         />
       )}

@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 POIStatus = Literal["pending_review", "verified", "responding", "resolved", "rejected"]
 CorroborationAction = Literal["confirm", "receded"]
+ReportTrack = Literal["standard_flood", "sos_emergency"]
 AdvisorySeverity = Literal["detour", "warning", "evacuate"]
 AdvisorySourceRole = Literal["governance", "rescue_unit", "field_verifier", "ai_auto"]
 AdvisoryAudience = Literal["all", "citizens", "field", "citizens_and_field"]
@@ -55,10 +56,29 @@ class HazardPOIRead(BaseModel):
     risk_level: str
     priority_score: int
     is_demo_seed: bool
+    report_track: str = "standard_flood"
+    report_count: int = 1
+    version: int = 1
+    sla_escalated: bool = False
+    sos_contact_masked: str | None = None
+    clustered_into_existing: bool = False
     created_at: datetime
     updated_at: datetime
     verification: AIVerificationRead | None = None
     user_vote: CorroborationAction | None = None
+
+
+class CitizenReportRead(BaseModel):
+    id: str
+    poi_id: str
+    reporter_name: str
+    description: str
+    latitude: float
+    longitude: float
+    reported_depth_cm: int
+    photo_url: str | None = None
+    report_track: str
+    created_at: datetime
 
 
 class CorroborateRequest(BaseModel):
@@ -74,6 +94,7 @@ class ReviewRequest(BaseModel):
     assigned_unit: str | None = None
     note: str = ""
     auto_broadcast: bool = True
+    expected_version: int | None = None
 
 
 class AuditLogRead(BaseModel):

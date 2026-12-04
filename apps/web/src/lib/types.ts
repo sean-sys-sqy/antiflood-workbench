@@ -139,6 +139,21 @@ export interface AIVerification {
   created_at: string;
 }
 
+export type ReportTrack = "standard_flood" | "sos_emergency";
+
+export interface CitizenReportItem {
+  id: string;
+  poi_id: string;
+  reporter_name: string;
+  description: string;
+  latitude: number;
+  longitude: number;
+  reported_depth_cm: number;
+  photo_url: string | null;
+  report_track: string;
+  created_at: string;
+}
+
 export interface HazardPOI {
   id: string;
   city_id: string;
@@ -163,6 +178,12 @@ export interface HazardPOI {
   updated_at: string;
   verification: AIVerification | null;
   user_vote?: "confirm" | "receded" | null;
+  report_track?: string;
+  report_count?: number;
+  version?: number;
+  sla_escalated?: boolean;
+  sos_contact_masked?: string | null;
+  clustered_into_existing?: boolean;
 }
 
 export interface AuditLogItem {

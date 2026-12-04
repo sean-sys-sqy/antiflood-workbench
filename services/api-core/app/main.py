@@ -2,19 +2,32 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import math
+import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session, joinedload
 
 from app.city_loader import get_city_profile
 from app.db import SessionLocal, get_db, init_db
-from app.models import AIVerification, AuditLog, HazardPOI, POIVote, ResidentAdvisory
+from app.models import (
+    AIVerification,
+    AuditLog,
+    CitizenReport,
+    HazardPOI,
+    POIVote,
+    ResidentAdvisory,
+)
 from app.schemas import (
     AISettingsRead,
     AISettingsUpdate,
@@ -23,6 +36,7 @@ from app.schemas import (
     AdvisoryDraftRequest,
     AdvisoryDraftResponse,
     AuditLogRead,
+    CitizenReportRead,
     CorroborateRequest,
     HazardPOIRead,
     ResidentAdvisoryCreate,
@@ -35,6 +49,7 @@ from app.services.ai_gateway import (
     run_ai_triage,
     test_ai_connection,
 )
+from app.services.events import event_broker
 from app.services.forensics import analyze_image_bytes
 from app.services.seeder import seed_city_demo_data
 from app.services.weather import fetch_live_weather
@@ -63,7 +78,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Antiflood Workbench API",
-    version="0.1.0",
+    version="0.2.0",
     description="City-agnostic participatory urban flood AI workbench backend",
     lifespan=lifespan,
 )
@@ -80,8 +95,63 @@ app.add_middleware(
 upload_dir = settings.resolved_upload_dir
 app.mount("/uploads", StaticFiles(directory=str(upload_dir)), name="uploads")
 
+_DEVICE_RATE_LOG: dict[str, deque[float]] = defaultdict(deque)
+_RATE_WINDOW_SEC = 600.0
+_RATE_MAX_SUBMISSIONS = 12
 
-def _serialize_poi(poi: HazardPOI, user_vote: str | None = None) -> HazardPOIRead:
+
+def _ensure_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _haversine_meters(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    earth_r = 6371000.0
+    p1 = math.radians(lat1)
+    p2 = math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lng2 - lng1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2.0 * earth_r * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+
+
+def _mask_phone(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    if len(cleaned) <= 4:
+        return "*" * len(cleaned)
+    if len(cleaned) <= 7:
+        return f"{cleaned[:2]}***{cleaned[-2:]}"
+    return f"{cleaned[:3]}****{cleaned[-4:]}"
+
+
+def _check_device_rate_limit(device_token: str) -> None:
+    token = device_token.strip()
+    if not token:
+        return
+    now = time.monotonic()
+    q = _DEVICE_RATE_LOG[token]
+    while q and (now - q[0]) > _RATE_WINDOW_SEC:
+        q.popleft()
+    if len(q) >= _RATE_MAX_SUBMISSIONS:
+        raise HTTPException(
+            status_code=429,
+            detail="Rate limit reached for this device. Please wait a few minutes before submitting again.",
+        )
+    q.append(now)
+
+
+def _serialize_poi(
+    poi: HazardPOI,
+    user_vote: str | None = None,
+    *,
+    include_private: bool = True,
+    clustered_into_existing: bool = False,
+) -> HazardPOIRead:
     ver_read: AIVerificationRead | None = None
     if poi.verification:
         v = poi.verification
@@ -110,6 +180,11 @@ def _serialize_poi(poi: HazardPOI, user_vote: str | None = None) -> HazardPOIRea
             created_at=v.created_at,
         )
 
+    is_sla_escalated = bool(getattr(poi, "sla_escalated", False)) or (
+        poi.status == "pending_review"
+        and poi.priority_score >= 80
+        and (datetime.now(timezone.utc) - _ensure_utc(poi.created_at)) > timedelta(minutes=10)
+    )
     return HazardPOIRead(
         id=poi.id,
         city_id=poi.city_id,
@@ -130,6 +205,12 @@ def _serialize_poi(poi: HazardPOI, user_vote: str | None = None) -> HazardPOIRea
         risk_level=poi.risk_level,
         priority_score=poi.priority_score,
         is_demo_seed=poi.is_demo_seed,
+        report_track=getattr(poi, "report_track", "standard_flood") or "standard_flood",
+        report_count=getattr(poi, "report_count", 1) or 1,
+        version=getattr(poi, "version", 1) or 1,
+        sla_escalated=is_sla_escalated,
+        sos_contact_masked=poi.sos_contact_masked if include_private else None,
+        clustered_into_existing=clustered_into_existing,
         created_at=poi.created_at,
         updated_at=poi.updated_at,
         verification=ver_read,
@@ -143,11 +224,38 @@ def health_check():
     ai_cfg = load_runtime_ai_config()
     return {
         "status": "ok",
-        "version": "0.1.0",
+        "version": "0.2.0",
         "city_profile": city.id,
         "ai_provider": ai_cfg.provider,
         "gee_enabled": settings.gee_enabled,
     }
+
+
+@app.get("/api/events")
+async def stream_events():
+    queue = event_broker.subscribe()
+
+    async def event_generator():
+        try:
+            yield "event: connected\ndata: {\"status\":\"connected\",\"version\":\"0.2.0\"}\n\n"
+            while True:
+                try:
+                    data = await asyncio.wait_for(queue.get(), timeout=20.0)
+                    yield f"data: {data}\n\n"
+                except TimeoutError:
+                    yield ": heartbeat\n\n"
+        finally:
+            event_broker.unsubscribe(queue)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @app.get("/api/config/city")
@@ -198,12 +306,20 @@ def list_pois(
             .all()
         )
         votes_by_poi = {row.poi_id: row.vote for row in vote_rows}
-    return [_serialize_poi(p, user_vote=votes_by_poi.get(p.id)) for p in pois]
+    return [
+        _serialize_poi(
+            p,
+            user_vote=votes_by_poi.get(p.id),
+            include_private=(view != "citizen"),
+        )
+        for p in pois
+    ]
 
 
 @app.get("/api/pois/{poi_id}", response_model=HazardPOIRead)
 def get_poi(
     poi_id: str,
+    view: str = Query(default="workbench"),
     device_token: str | None = Query(default=None, max_length=64),
     db: Session = Depends(get_db),
 ):
@@ -225,7 +341,32 @@ def get_poi(
         )
         if existing:
             user_vote = existing.vote
-    return _serialize_poi(poi, user_vote=user_vote)
+    return _serialize_poi(poi, user_vote=user_vote, include_private=(view != "citizen"))
+
+
+@app.get("/api/pois/{poi_id}/reports", response_model=list[CitizenReportRead])
+def list_poi_reports(poi_id: str, db: Session = Depends(get_db)):
+    rows = (
+        db.query(CitizenReport)
+        .filter(CitizenReport.poi_id == poi_id)
+        .order_by(CitizenReport.created_at.desc())
+        .all()
+    )
+    return [
+        CitizenReportRead(
+            id=r.id,
+            poi_id=r.poi_id,
+            reporter_name=r.reporter_name,
+            description=r.description,
+            latitude=r.latitude,
+            longitude=r.longitude,
+            reported_depth_cm=r.reported_depth_cm,
+            photo_url=f"/uploads/{r.photo_filename}" if r.photo_filename else None,
+            report_track=r.report_track,
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
 
 
 @app.post("/api/pois", response_model=HazardPOIRead, status_code=201)
@@ -236,6 +377,9 @@ async def create_poi(
     longitude: float = Form(...),
     reported_depth_cm: int = Form(25),
     reporter_name: str = Form("Anonymous Citizen"),
+    report_track: str = Form("standard_flood"),
+    contact_phone: str = Form(""),
+    device_token: str = Form(""),
     photo: UploadFile | None = File(default=None),
     db: Session = Depends(get_db),
 ):
@@ -245,6 +389,12 @@ async def create_poi(
             status_code=422,
             detail=f"Coordinates ({latitude}, {longitude}) lie outside configured '{city.id}' city bounds.",
         )
+
+    clean_token = device_token.strip()[:64]
+    _check_device_rate_limit(clean_token)
+    clean_track = (
+        "sos_emergency" if report_track.strip() == "sos_emergency" else "standard_flood"
+    )
 
     image_bytes: bytes | None = None
     image_mime = "image/jpeg"
@@ -265,6 +415,74 @@ async def create_poi(
         .all()
     ]
     forensics = analyze_image_bytes(image_bytes, existing_hashes)
+
+    # Spatial-temporal clustering (100m & 2h) for standard flood reports
+    if clean_track == "standard_flood":
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=2)
+        active_candidates = (
+            db.query(HazardPOI)
+            .options(joinedload(HazardPOI.verification))
+            .filter(
+                HazardPOI.city_id == city.id,
+                HazardPOI.status.in_(("pending_review", "verified", "responding")),
+            )
+            .all()
+        )
+        nearest_parent: HazardPOI | None = None
+        nearest_dist = 100.0
+        for cand in active_candidates:
+            if _ensure_utc(cand.updated_at or cand.created_at) < cutoff:
+                continue
+            dist_m = _haversine_meters(latitude, longitude, cand.latitude, cand.longitude)
+            if dist_m <= 100.0 and dist_m <= nearest_dist:
+                nearest_parent = cand
+                nearest_dist = dist_m
+
+        if nearest_parent is not None:
+            clean_reporter = reporter_name.strip() or "Anonymous Citizen"
+            db.add(
+                CitizenReport(
+                    poi_id=nearest_parent.id,
+                    device_token=clean_token or None,
+                    reporter_name=clean_reporter,
+                    description=description.strip(),
+                    latitude=latitude,
+                    longitude=longitude,
+                    reported_depth_cm=reported_depth_cm,
+                    photo_filename=saved_filename,
+                    photo_dhash=forensics.dhash,
+                    report_track=clean_track,
+                )
+            )
+            nearest_parent.report_count = (nearest_parent.report_count or 1) + 1
+            nearest_parent.confirm_count += 1
+            nearest_parent.version = (nearest_parent.version or 1) + 1
+            nearest_parent.reported_depth_cm = max(
+                nearest_parent.reported_depth_cm, reported_depth_cm
+            )
+            nearest_parent.priority_score = min(100, nearest_parent.priority_score + 4)
+            db.add(
+                AuditLog(
+                    poi_id=nearest_parent.id,
+                    actor_role="citizen",
+                    actor_name=clean_reporter,
+                    action="cluster_report",
+                    from_status=nearest_parent.status,
+                    to_status=nearest_parent.status,
+                    note=(
+                        f"Clustered nearby report ({int(nearest_dist)}m) into incident; "
+                        f"report_count={nearest_parent.report_count}."
+                    ),
+                )
+            )
+            db.commit()
+            db.refresh(nearest_parent)
+            event_broker.publish(
+                "poi_clustered",
+                {"poi_id": nearest_parent.id, "report_count": nearest_parent.report_count},
+            )
+            return _serialize_poi(nearest_parent, clustered_into_existing=True)
+
     risk_zone = city.match_risk_zone(latitude, longitude)
     weather = await fetch_live_weather(city, latitude=latitude, longitude=longitude)
 
@@ -283,17 +501,28 @@ async def create_poi(
         image_mime=image_mime,
     )
 
-    priority_score = min(
-        100,
-        max(
-            15,
-            35
-            + (triage.estimated_depth_cm // 2)
-            + triage.risk_boost
-            + (triage.credibility_score // 5),
-        ),
+    priority_score = (
+        100
+        if clean_track == "sos_emergency"
+        else min(
+            100,
+            max(
+                15,
+                35
+                + (triage.estimated_depth_cm // 2)
+                + triage.risk_boost
+                + (triage.credibility_score // 5),
+            ),
+        )
+    )
+    masked_phone = (
+        _mask_phone(contact_phone) if clean_track == "sos_emergency" else None
+    )
+    raw_phone = (
+        contact_phone.strip() or None if clean_track == "sos_emergency" else None
     )
 
+    clean_reporter = reporter_name.strip() or "Anonymous Citizen"
     poi = HazardPOI(
         city_id=city.id,
         title=title.strip(),
@@ -302,7 +531,7 @@ async def create_poi(
         longitude=longitude,
         reported_depth_cm=reported_depth_cm,
         status="pending_review",
-        reporter_name=reporter_name.strip() or "Anonymous Citizen",
+        reporter_name=clean_reporter,
         photo_filename=saved_filename,
         photo_dhash=forensics.dhash,
         confirm_count=1,
@@ -313,9 +542,30 @@ async def create_poi(
         risk_level=risk_zone.risk_level if risk_zone else "normal",
         priority_score=priority_score,
         is_demo_seed=False,
+        report_track=clean_track,
+        report_count=1,
+        version=1,
+        sla_escalated=(clean_track == "sos_emergency"),
+        sos_contact_masked=masked_phone,
+        sos_contact_raw=raw_phone,
     )
     db.add(poi)
     db.flush()
+
+    db.add(
+        CitizenReport(
+            poi_id=poi.id,
+            device_token=clean_token or None,
+            reporter_name=clean_reporter,
+            description=description.strip(),
+            latitude=latitude,
+            longitude=longitude,
+            reported_depth_cm=reported_depth_cm,
+            photo_filename=saved_filename,
+            photo_dhash=forensics.dhash,
+            report_track=clean_track,
+        )
+    )
 
     verification = AIVerification(
         poi_id=poi.id,
@@ -344,14 +594,54 @@ async def create_poi(
             poi_id=poi.id,
             actor_role="citizen",
             actor_name=poi.reporter_name,
-            action="submit_report",
+            action="submit_sos_emergency" if clean_track == "sos_emergency" else "submit_report",
             from_status=None,
             to_status="pending_review",
-            note=f"Submitted report; AI triage ({triage.provider}) score={triage.credibility_score}.",
+            note=(
+                f"SOS emergency submitted (P100, AI={triage.provider})."
+                if clean_track == "sos_emergency"
+                else f"Submitted report; AI triage ({triage.provider}) score={triage.credibility_score}."
+            ),
         )
     )
+
+    if clean_track == "sos_emergency":
+        sos_en = f"URGENT SOS DISPATCH REQUEST: {poi.title}"
+        sos_zh = f"紧急求救 SOS 优先调度：{poi.title}"
+        sos_msg_en = (
+            f"Priority-100 SOS distress report logged near {poi.risk_zone_name_en or 'local urban sector'} "
+            f"(reported depth ~{reported_depth_cm} cm). Rescue units & nearby verifiers please respond immediately."
+        )
+        sos_msg_zh = (
+            f"位于{poi.risk_zone_name_zh or '事发区域'}收到 P100 紧急求救上报（自报水深约 {reported_depth_cm} cm），"
+            "请辖区应急救援队与附近核验人员立即优先前往核实施救。"
+        )
+        db.add(
+            ResidentAdvisory(
+                city_id=poi.city_id,
+                zone_id=poi.risk_zone_id,
+                zone_name_en=poi.risk_zone_name_en,
+                zone_name_zh=poi.risk_zone_name_zh,
+                poi_id=poi.id,
+                severity="evacuate",
+                title=sos_en[:200],
+                title_en=sos_en[:200],
+                title_zh=sos_zh[:200],
+                message=sos_msg_en,
+                message_en=sos_msg_en,
+                message_zh=sos_msg_zh,
+                source_role="ai_auto",
+                audience="field",
+                issued_by_unit="AI SOS Fast-Track",
+            )
+        )
+
     db.commit()
     db.refresh(poi)
+    event_broker.publish(
+        "sos_alert" if clean_track == "sos_emergency" else "poi_created",
+        {"poi_id": poi.id, "track": clean_track},
+    )
     return _serialize_poi(poi)
 
 
@@ -437,8 +727,47 @@ def corroborate_poi(
             note=note,
         )
     )
+
+    # Receded Quorum Policy (v0.2): >=3 receded votes & outnumbering confirms auto-clears verified POIs,
+    # while protecting active 'responding' rescue dispatches with an advisory audit note instead.
+    if poi.receded_count >= 3 and poi.receded_count > poi.confirm_count:
+        if poi.status == "verified":
+            poi.status = "resolved"
+            poi.version = (poi.version or 1) + 1
+            poi.sos_contact_raw = None
+            db.add(
+                AuditLog(
+                    poi_id=poi.id,
+                    actor_role="system_quorum",
+                    actor_name="Receded Quorum Policy",
+                    action="receded_quorum_resolved",
+                    from_status="verified",
+                    to_status="resolved",
+                    note=(
+                        f"Auto-resolved via >=3 citizen receded quorum "
+                        f"(receded={poi.receded_count} > confirm={poi.confirm_count})."
+                    ),
+                )
+            )
+        elif poi.status == "responding":
+            db.add(
+                AuditLog(
+                    poi_id=poi.id,
+                    actor_role="system_quorum",
+                    actor_name="Receded Quorum Policy",
+                    action="receded_quorum_advisory",
+                    from_status="responding",
+                    to_status="responding",
+                    note=(
+                        f"Quorum reached (receded={poi.receded_count}), keeping 'responding' active "
+                        "until on-site rescue crew confirms closure."
+                    ),
+                )
+            )
+
     db.commit()
     db.refresh(poi)
+    event_broker.publish("poi_voted", {"poi_id": poi.id, "status": poi.status})
     return _serialize_poi(poi, user_vote=resulting_vote)
 
 
@@ -457,10 +786,23 @@ def review_poi(
     if not poi:
         raise HTTPException(status_code=404, detail="POI not found")
 
+    current_version = poi.version or 1
+    if body.expected_version is not None and current_version != body.expected_version:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Concurrent update conflict (expected v{body.expected_version}, "
+                f"current v{current_version}). Refreshing latest incident state."
+            ),
+        )
+
     prev_status = poi.status
     poi.status = body.status
+    poi.version = current_version + 1
     if body.assigned_unit is not None:
         poi.assigned_unit = body.assigned_unit.strip()
+    if body.status == "resolved":
+        poi.sos_contact_raw = None
 
     db.add(
         AuditLog(
@@ -470,11 +812,13 @@ def review_poi(
             action="status_transition",
             from_status=prev_status,
             to_status=body.status,
-            note=body.note.strip() or f"Transitioned status {prev_status} -> {body.status}.",
+            note=body.note.strip() or f"Transitioned status {prev_status} -> {body.status} (v{poi.version}).",
         )
     )
 
+    auto_emitted = False
     if prev_status == "pending_review" and body.status == "verified" and body.auto_broadcast:
+        auto_emitted = True
         depth_cm = (
             poi.verification.estimated_depth_cm
             if poi.verification
@@ -521,6 +865,9 @@ def review_poi(
 
     db.commit()
     db.refresh(poi)
+    event_broker.publish("poi_updated", {"poi_id": poi.id, "status": poi.status, "version": poi.version})
+    if auto_emitted:
+        event_broker.publish("advisory_created", {"poi_id": poi.id, "source_role": "ai_auto"})
     return _serialize_poi(poi)
 
 
@@ -777,6 +1124,7 @@ def create_advisory(body: ResidentAdvisoryCreate, db: Session = Depends(get_db))
     )
     db.commit()
     db.refresh(item)
+    event_broker.publish("advisory_created", {"advisory_id": item.id, "source_role": item.source_role})
     return _serialize_advisory(item)
 
 
@@ -842,6 +1190,8 @@ async def test_ai_settings(body: AISettingsUpdate | None = None):
 
 @app.post("/api/demo/reset")
 def reset_demo_data(db: Session = Depends(get_db)):
+    _DEVICE_RATE_LOG.clear()
     city = get_city_profile(reload=True)
     count = seed_city_demo_data(db, city, force_reset=True)
+    event_broker.publish("demo_reset", {"city_profile": city.id})
     return {"status": "reset", "city_profile": city.id, "seeded_count": count}

@@ -1,6 +1,6 @@
 # Antiflood Workbench — Design System Specification (`DESIGN.md`)
 
-This document codifies the `v0.1.3` multi-tier visual system for `antiflood-workbench`, combining a **3-Tier Role Entry Gate**, **BIPAD Portal** operational triage, **Teal Field Operations**, **Sky-Blue Citizen Civic Map**, and **Per-Tier Unified Analytical Modules** (`IbF` & `VisRisk`).
+This document codifies the `v0.2.0` multi-tier visual system for `antiflood-workbench`, combining a **3-Tier Role Entry Gate**, **BIPAD Portal** operational triage, **Teal Field Operations**, **Sky-Blue Citizen Civic Map**, **Per-Tier Unified Analytical Modules** (`IbF` & `VisRisk`), and real-time closed-loop collaboration (`SSE`, SOS fast-track, offline queue, Hard vs Advisory signals).
 
 ---
 
@@ -8,9 +8,9 @@ This document codifies the `v0.1.3` multi-tier visual system for `antiflood-work
 
 | Tier | Unified Palette (All Modules) | Key UI Components | Permission & Role Differentiation |
 | :--- | :--- | :--- | :--- |
-| **Layer 1 · Citizen Companion** | `#0369a1` Sky Blue / Light OpenFreeMap `liberty` vector map | Top status pill, live **Rescue Advisory Banner**, bottom floating Civic Dock (`+ Report Flooding`, `Active Floods`, `Hotlines`), Citizen detail card | Sees only public POIs (`verified`, `responding`, `resolved`) and live rescue advisories; zero operator/AI/settings controls |
-| **Layer 2 · Field Collaborator** | `#0c4a6e` Deep Cobalt / `#0e7490` Field Teal across **both** Workspace and `IbF` | Top Field Ops bar with segmented **Field Verifier / Rescue Unit** switch, dedicated **Bottom Work-Order Partition** (`FieldWorkOrderDock.tsx`), Light Teal `IbF`, white right rail (`#0e7490` active) | **Field Verifier**: AI pre-screening buckets (`AI Flagged / Suspect`, `AI Pre-Screened · Pending`, `Verified / Active`, `Resolved / Rejected`) + forensics verification.<br>**Rescue Unit**: `Rescue Dispatches` (verified/responding), `High-Risk Basins`, and `Resident Advisories` broadcast (`POST /api/advisories`). |
-| **Layer 3 · Governance Command** | `#164e87` BIPAD Navy / `#c82333` (`#d93848`) Crimson + `#f3f4f6` surfaces & `#ffffff` cards across **all 4** tabs (`Incident`, `IbF`, `VisRisk`, `Settings`) | Split BIPAD left drawer (`Incident`), Light Navy/Crimson `IbF` HUD & 7-day forecast, Light BIPAD `VisRisk` return-period chart, Light BIPAD `Settings` AI Gateway, white right rail (`#c82333` active) | Full triage governance, analytical dashboards, AI provider gateway switching, demo sandbox reset |
+| **Layer 1 · Citizen Companion** | `#0369a1` Sky Blue / Light OpenFreeMap `liberty` vector map | Top status pill (`Live Sync` SSE indicator & `Offline Queue (N)` flush pill), live **Bilingual Announcement & Broadcast Banner**, bottom floating Civic Dock (`+ Report Flooding` with Standard vs. `SOS Emergency Rescue` dual track & client photo compression, `Active Floods`, `Notices`, `Hotlines`), Citizen detail card with body-height depth guidance & mutual-exclusion corroboration | Sees only public POIs (`verified`, `responding`, `resolved`) and live advisories; SOS phone numbers stripped (`sos_contact_masked: null`) |
+| **Layer 2 · Field Collaborator** | `#0c4a6e` Deep Cobalt / `#0e7490` Field Teal across **both** Workspace and `IbF` | Top Field Ops bar with segmented **Field Verifier / Rescue Unit** switch & `Live Sync` SSE indicator, dedicated **Bottom Work-Order Partition** (`FieldWorkOrderDock.tsx`), Light Teal `IbF`, white right rail (`#0e7490` active) | **Field Verifier**: AI pre-screening buckets + `Regional Broadcast` tab + auto-broadcast on verify + `×N reports` & `SOS` badges.<br>**Rescue Unit**: `Rescue Dispatches` (SOS pinned P100 first, masked phone, optimistic lock + `Release to Pool`), `High-Risk Basins`, and `Resident Advisories` broadcast (`POST /api/advisories`). |
+| **Layer 3 · Governance Command** | `#164e87` BIPAD Navy / `#c82333` (`#d93848`) Crimson + `#f3f4f6` surfaces & `#ffffff` cards across **all 5** modules (`Incident`, `Alerts`, `IbF`, `VisRisk`, `Settings`) | Split BIPAD left drawer (`Incident` with **Hard Evidence Signals** vs. **Advisory Signals** split), Bilingual **AI Announcement Publishing Studio** (`Alerts`), Light Navy/Crimson `IbF`, `VisRisk`, `Settings`, white right rail (`#c82333` active) | Full triage governance (with `409 Conflict` version-lock guard), AI bilingual announcement drafting, analytical dashboards, AI provider gateway switching, demo sandbox reset |
 
 ### Shared Flood Risk Tokens
 
@@ -43,5 +43,10 @@ This document codifies the `v0.1.3` multi-tier visual system for `antiflood-work
 3. **Mandatory Role Gate + Always-Visible Switch Role (`apps/web/src/components/RoleGate.tsx`)**:
    * Entry requires choosing Citizen, Field Collaborator, or Governance Command.
    * Top-right **`Switch Role / 切换身份`** and **`EN / 中文`** controls remain persistently visible across **every** tier and module (plus desktop right-rail quick switch), ensuring one-click identity switching at any point.
-4. **v0.3 Risk Data Baseline Notice**:
-   * The `v0.1` demo baseline uses cached risk-zone polygons and live Open-Meteo rainfall. Full Google Earth Engine (GEE) terrain/water layers, gridded population rasters (WorldPop/GHSL), and community/residential polygon features (`小区面要素`) are documented and scheduled for `v0.3`.
+4. **v0.2.0 Closed-Loop Hardening & Real-Time Collaboration**:
+   * **Spatial-Temporal Clustering (100m / 2h)**: Nearby standard reports merge into existing active parent `HazardPOI` (`report_count` + child `CitizenReport` rows) with immediate priority escalation.
+   * **Dual-Track SOS Fast-Track & PII Lifecycle**: `sos_emergency` reports receive priority `P100` (`sla_escalated=true`), phone masking (`138****5678`) in dispatch views, strict suppression from `view=citizen`, automatic field broadcast, and automatic raw-PII wipe on resolution.
+   * **Concurrency, Quorum & Rate Guardrails**: Optimistic locking (`expected_version` -> `409 Conflict`), rescue `Release to Pool`, receded quorum auto-resolution (`receded_count >= 3` & `> confirm_count`, guarded against active `responding` crews), and device sliding-window rate limits (`12 / 600s`).
+   * **Live SSE & Weak-Network Resilience**: `/api/events` SSE (`EventSource`) syncs updates across all three tiers (`Live Sync`), paired with client-side photo compression (`compressImageForUpload`, max `1280px`) and `localStorage` `offlineQueue` auto-flush on reconnect.
+5. **v0.3 Risk Data Baseline Notice**:
+   * The `v0.1–v0.2` baseline uses cached risk-zone polygons and live Open-Meteo rainfall. Full Google Earth Engine (GEE) terrain/water layers, gridded population rasters (WorldPop/GHSL), and community/residential polygon features (`小区面要素`) are documented and scheduled for `v0.3`.

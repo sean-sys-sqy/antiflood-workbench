@@ -114,21 +114,21 @@ antiflood-workbench/
 
 ## Phased Roadmap
 
-- **v0.1.0 — End-to-End Demonstrable MVP** *(Current)*
+- **v0.1.0 – v0.1.4 — Multi-Tier Civic Workbench & Bilingual AI Collaboration**
   - City-agnostic config loader + Wuhan reference profile (`config/city-profiles/wuhan/`)
-  - MapLibre GL JS interactive map + Open-Meteo live precipitation + risk-zone overlay
-  - Citizen flood reporting (photo + geolocation + description) & crowd corroboration (Confirm / Receded)
+  - MapLibre GL JS vector map (OpenFreeMap) + native WebGL POI pins + Open-Meteo live precipitation + `IbF` / `VisRisk` views
+  - Citizen flood reporting (photo + geolocation), mutual-exclusion corroboration (`POIVote`), body-height/proximity AI safety guidance
   - Pluggable AI Triage Gateway (DeepSeek demo default + OpenAI / Gemini / Qwen / Ollama / Rule-Only)
-  - Command Workbench review queue, status transitions, audit log, and English/Chinese UI toggle
-- **v0.2 — Closed-Loop Hardening & Field Permissions**
-  - Incident vs. Report spatial-temporal deduplication (`flood_incidents` 1:N `citizen_reports`)
-  - SOS fast-track triage & SLA escalation
-  - Full RBAC + PostGIS Geo-Fence polygon isolation + Time-Bound volunteer passes
-  - PWA offline photo queue + PMTiles offline basemaps + Geo-Grounded RAG assistant
+  - Field Verifier vs. Rescue Unit work-order partition + Governance AI Bilingual Announcement Studio (`POST /api/advisories/draft`)
+- **v0.2.0 — Closed-Loop Hardening & Real-Time Collaboration** *(Current)*
+  - Spatial-temporal clustering (100m & 2h) with parent `HazardPOI` (`report_count`, `version`) 1:N `CitizenReport` records
+  - Dual-track `Standard Flood` vs. `SOS Emergency Rescue` (`P100` priority, masked phone `138****5678`, strict public suppression, auto-wipe on resolution)
+  - Optimistic concurrency locking (`expected_version` -> `409 Conflict`) + rescue `Release to Pool` + receded quorum auto-resolution + device sliding-window rate limiting
+  - Live **SSE** (`/api/events`) cross-tier synchronization, **Hard Evidence vs. Advisory Signals** AI card separation, client photo compression, and `localStorage` offline submission queue
 - **v0.3 — Sovereign VLM & Earth Intelligence (GEE)**
   - Local Ollama/vLLM multimodal pipelines + privacy face/plate blurring
-  - GEE pre-disaster TWI/HAND flood-susceptibility basemaps & post-disaster analysis plugin
-  - Multilingual AI micro-animation civic education & full production hardening
+  - GEE pre-disaster TWI/HAND flood-susceptibility basemaps, gridded population exposure rasters, and residential polygon features
+  - Full RBAC + PostGIS Geo-Fence polygon isolation & offline PMTiles vector bundles
 
 ---
 

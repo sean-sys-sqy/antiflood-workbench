@@ -6,6 +6,7 @@ import type {
   AISettings,
   AITestResult,
   AuditLogItem,
+  CitizenReportItem,
   CityConfigResponse,
   HazardPOI,
   POIStatus,
@@ -42,6 +43,16 @@ export function resolveAssetUrl(path: string | null): string | null {
   return `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
+export class ApiError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
@@ -49,7 +60,16 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(text || `HTTP ${res.status}`);
+    let msg = text || `HTTP ${res.status}`;
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && typeof parsed.detail === "string") {
+        msg = parsed.detail;
+      }
+    } catch {
+      // Keep raw response text
+    }
+    throw new ApiError(res.status, msg);
   }
   return res.json() as Promise<T>;
 }
@@ -96,6 +116,7 @@ export const api = {
       assigned_unit?: string;
       note?: string;
       auto_broadcast?: boolean;
+      expected_version?: number;
     }
   ) =>
     apiFetch<HazardPOI>(`/api/pois/${poiId}/review`, {
@@ -103,6 +124,8 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
+  listPoiReports: (poiId: string) =>
+    apiFetch<CitizenReportItem[]>(`/api/pois/${poiId}/reports`),
   retriagePoi: (poiId: string) =>
     apiFetch<HazardPOI>(`/api/pois/${poiId}/retriage`, {
       method: "POST",

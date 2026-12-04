@@ -7,12 +7,20 @@ import json
 from sqlalchemy.orm import Session
 
 from app.city_loader import CityProfile
-from app.models import AIVerification, AuditLog, HazardPOI, POIVote, ResidentAdvisory
+from app.models import (
+    AIVerification,
+    AuditLog,
+    CitizenReport,
+    HazardPOI,
+    POIVote,
+    ResidentAdvisory,
+)
 
 
 def seed_city_demo_data(db: Session, city: CityProfile, force_reset: bool = False) -> int:
     if force_reset:
         db.query(POIVote).delete()
+        db.query(CitizenReport).delete()
         db.query(AuditLog).delete()
         db.query(AIVerification).delete()
         db.query(HazardPOI).delete()
@@ -48,9 +56,24 @@ def seed_city_demo_data(db: Session, city: CityProfile, force_reset: bool = Fals
                 risk_level=zone.risk_level if zone else "normal",
                 priority_score=priority_score,
                 is_demo_seed=True,
+                report_track=str(item.get("report_track", "standard_flood")),
+                report_count=1,
+                version=1,
             )
             db.add(poi)
             db.flush()
+
+            db.add(
+                CitizenReport(
+                    poi_id=poi.id,
+                    reporter_name=poi.reporter_name,
+                    description=poi.description,
+                    latitude=lat,
+                    longitude=lng,
+                    reported_depth_cm=depth,
+                    report_track=poi.report_track,
+                )
+            )
 
             verification = AIVerification(
                 poi_id=poi.id,

@@ -38,6 +38,12 @@ class HazardPOI(Base):
     risk_level: Mapped[str] = mapped_column(String(32), default="normal")
     priority_score: Mapped[int] = mapped_column(Integer, default=50, index=True)
     is_demo_seed: Mapped[bool] = mapped_column(Boolean, default=False)
+    report_track: Mapped[str] = mapped_column(String(32), default="standard_flood", index=True)
+    report_count: Mapped[int] = mapped_column(Integer, default=1)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    sla_escalated: Mapped[bool] = mapped_column(Boolean, default=False)
+    sos_contact_masked: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    sos_contact_raw: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
@@ -55,6 +61,33 @@ class HazardPOI(Base):
         cascade="all, delete-orphan",
         order_by="AuditLog.created_at.desc()",
     )
+    reports: Mapped[list[CitizenReport]] = relationship(
+        "CitizenReport",
+        back_populates="poi",
+        cascade="all, delete-orphan",
+        order_by="CitizenReport.created_at.desc()",
+    )
+
+
+class CitizenReport(Base):
+    __tablename__ = "citizen_reports"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    poi_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("hazard_pois.id", ondelete="CASCADE"), index=True
+    )
+    device_token: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    reporter_name: Mapped[str] = mapped_column(String(100), default="Anonymous Citizen")
+    description: Mapped[str] = mapped_column(Text, default="")
+    latitude: Mapped[float] = mapped_column(Float)
+    longitude: Mapped[float] = mapped_column(Float)
+    reported_depth_cm: Mapped[int] = mapped_column(Integer, default=25)
+    photo_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    photo_dhash: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    report_track: Mapped[str] = mapped_column(String(32), default="standard_flood")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    poi: Mapped[HazardPOI] = relationship("HazardPOI", back_populates="reports")
 
 
 class AIVerification(Base):

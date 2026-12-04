@@ -159,8 +159,8 @@ def test_report_upload_risk_match_dhash_dedup_and_governance_flow(client: TestCl
         data={
             "title": "Re-uploaded old photo test",
             "description": "Testing duplicate image check",
-            "latitude": 30.585,
-            "longitude": 114.280,
+            "latitude": 30.5500,
+            "longitude": 114.3100,
             "reported_depth_cm": 25,
         },
         files={"photo": ("flood_dup.jpg", photo_bytes, "image/jpeg")},
@@ -329,3 +329,167 @@ def test_corroborate_mutual_exclusion_switch_and_cancel(client: TestClient):
     matched = next(item for item in listed if item["id"] == poi_id)
     assert matched["user_vote"] == "confirm"
     assert matched["confirm_count"] == c0 + 1
+
+
+def test_spatial_temporal_clustering_within_100m(client: TestClient):
+    res1 = client.post(
+        "/api/pois",
+        data={
+            "title": "Clustered Intersection A",
+            "description": "First citizen submission",
+            "latitude": 30.5200,
+            "longitude": 114.3600,
+            "reported_depth_cm": 32,
+            "reporter_name": "Resident #1",
+        },
+    )
+    assert res1.status_code == 201
+    p1 = res1.json()
+    assert p1["clustered_into_existing"] is False
+    assert p1["report_count"] == 1
+
+    # Second submission ~35m away clusters into p1 instead of creating duplicate POI
+    res2 = client.post(
+        "/api/pois",
+        data={
+            "title": "Duplicate angle of Intersection A",
+            "description": "Second photo 35m away",
+            "latitude": 30.5203,
+            "longitude": 114.3601,
+            "reported_depth_cm": 48,
+            "reporter_name": "Resident #2",
+        },
+    )
+    assert res2.status_code == 201
+    p2 = res2.json()
+    assert p2["id"] == p1["id"]
+    assert p2["clustered_into_existing"] is True
+    assert p2["report_count"] == 2
+    assert p2["confirm_count"] == 2
+    assert p2["reported_depth_cm"] == 48
+
+    reports = client.get(f"/api/pois/{p1['id']}/reports").json()
+    assert len(reports) == 2
+
+
+def test_sos_fast_track_priority_and_pii_masking(client: TestClient):
+    sos = client.post(
+        "/api/pois",
+        data={
+            "title": "Stalled van with elderly passenger",
+            "description": "Water rising fast near subway ramp",
+            "latitude": 30.5450,
+            "longitude": 114.3300,
+            "reported_depth_cm": 75,
+            "reporter_name": "Caller Lin",
+            "report_track": "sos_emergency",
+            "contact_phone": "13812345678",
+        },
+    )
+    assert sos.status_code == 201
+    body = sos.json()
+    assert body["report_track"] == "sos_emergency"
+    assert body["priority_score"] == 100
+    assert body["sla_escalated"] is True
+    assert body["sos_contact_masked"] == "138****5678"
+
+    # Public citizen view MUST strip sos_contact_masked even if SOS verified later
+    client.patch(
+        f"/api/pois/{body['id']}/review",
+        json={"status": "verified", "actor_role": "field_verifier", "actor_name": "V1"},
+    )
+    citizen_list = client.get("/api/pois?view=citizen").json()
+    pub_sos = next(p for p in citizen_list if p["id"] == body["id"])
+    assert pub_sos["sos_contact_masked"] is None
+
+
+def test_dispatch_optimistic_locking_409_and_release(client: TestClient):
+    verified_pois = [
+        p for p in client.get("/api/pois?view=workbench").json() if p["status"] == "verified"
+    ]
+    assert len(verified_pois) >= 1
+    poi = verified_pois[0]
+    v0 = poi["version"]
+
+    # Rescue Unit 1 claims dispatch with expected_version = v0
+    claim1 = client.patch(
+        f"/api/pois/{poi['id']}/review",
+        json={
+            "status": "responding",
+            "actor_role": "rescue_unit",
+            "actor_name": "Squad Alpha",
+            "assigned_unit": "Squad Alpha",
+            "expected_version": v0,
+        },
+    )
+    assert claim1.status_code == 200
+    assert claim1.json()["version"] == v0 + 1
+
+    # Stale concurrent claim with outdated expected_version = v0 fails with 409 Conflict
+    stale_claim = client.patch(
+        f"/api/pois/{poi['id']}/review",
+        json={
+            "status": "responding",
+            "actor_role": "rescue_unit",
+            "actor_name": "Squad Beta",
+            "assigned_unit": "Squad Beta",
+            "expected_version": v0,
+        },
+    )
+    assert stale_claim.status_code == 409
+
+    # Rescue Unit 1 releases dispatch back to verified pool using current version
+    release = client.patch(
+        f"/api/pois/{poi['id']}/review",
+        json={
+            "status": "verified",
+            "actor_role": "rescue_unit",
+            "actor_name": "Squad Alpha",
+            "assigned_unit": "",
+            "expected_version": v0 + 1,
+        },
+    )
+    assert release.status_code == 200
+    assert release.json()["status"] == "verified"
+    assert release.json()["assigned_unit"] == ""
+
+
+def test_receded_quorum_auto_resolution_and_responding_guard(client: TestClient):
+    # Create & verify a fresh POI with confirm_count = 1
+    created = client.post(
+        "/api/pois",
+        data={
+            "title": "Shallow street receding test",
+            "latitude": 30.5120,
+            "longitude": 114.3710,
+            "reported_depth_cm": 18,
+        },
+    ).json()
+    client.patch(
+        f"/api/pois/{created['id']}/review",
+        json={"status": "verified", "actor_role": "field_verifier", "actor_name": "Verifier"},
+    )
+
+    # 3 distinct citizen devices mark receded (receded=3 > confirm=1) -> auto-resolves!
+    for idx in range(3):
+        res = client.post(
+            f"/api/pois/{created['id']}/corroborate",
+            json={"action": "receded", "device_token": f"quorum-dev-{idx}"},
+        )
+        assert res.status_code == 200
+        last_body = res.json()
+
+    assert last_body["receded_count"] == 3
+    assert last_body["status"] == "resolved"
+
+    # Guard: responding POI must NOT auto-close even with 3 receded votes
+    responding = [
+        p for p in client.get("/api/pois?view=workbench").json() if p["status"] == "responding"
+    ][0]
+    for idx in range(3):
+        r_resp = client.post(
+            f"/api/pois/{responding['id']}/corroborate",
+            json={"action": "receded", "device_token": f"resp-guard-{idx}"},
+        )
+        assert r_resp.status_code == 200
+        assert r_resp.json()["status"] == "responding"

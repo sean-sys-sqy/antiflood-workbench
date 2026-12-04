@@ -10,9 +10,12 @@ import {
   LifeBuoy,
   MapPin,
   Megaphone,
+  PhoneCall,
   Radio,
   RefreshCw,
+  RotateCcw,
   ShieldAlert,
+  Siren,
   Sparkles,
   XCircle,
 } from "lucide-react";
@@ -47,7 +50,8 @@ interface FieldWorkOrderDockProps {
   onReviewAction: (
     poi: HazardPOI,
     nextStatus: POIStatus,
-    overrideUnit?: string
+    overrideUnit?: string,
+    note?: string
   ) => Promise<void>;
   onRetriage: (poiId: string) => Promise<void>;
   onFocusZone: (zoneId: string) => void;
@@ -174,11 +178,16 @@ export function FieldWorkOrderDock({
     }
   }, [verifierTab, verifierBuckets]);
 
-  // Rescue Unit active missions: ONLY verified/responding missions sorted by priority
+  // Rescue Unit active missions: SOS fast-track pinned first, then priority_score
   const rescueDispatches = useMemo(() => {
     return [...pois]
       .filter((p) => p.status === "verified" || p.status === "responding")
-      .sort((a, b) => b.priority_score - a.priority_score);
+      .sort((a, b) => {
+        const aSos = a.report_track === "sos_emergency" ? 1 : 0;
+        const bSos = b.report_track === "sos_emergency" ? 1 : 0;
+        if (bSos !== aSos) return bSos - aSos;
+        return b.priority_score - a.priority_score;
+      });
   }, [pois]);
 
   // High-risk zones extracted dynamically from cityConfig (zero city hardcoding)
@@ -474,12 +483,27 @@ export function FieldWorkOrderDock({
                       >
                         <div>
                           <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold ${verdictCls}`}
-                            >
-                              <Sparkles className="h-3 w-3" />
-                              <span>{verdictLabel}</span>
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold ${verdictCls}`}
+                              >
+                                <Sparkles className="h-3 w-3" />
+                                <span>{verdictLabel}</span>
+                              </span>
+                              {poi.report_track === "sos_emergency" && (
+                                <span className="inline-flex items-center gap-1 rounded-md bg-[#b91c1c] px-2 py-0.5 text-[10px] font-bold text-white">
+                                  <Siren className="h-3 w-3" />
+                                  <span>{t.v02.sosBadge}</span>
+                                </span>
+                              )}
+                              {(poi.report_count ?? 1) > 1 && (
+                                <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 tabular-nums">
+                                  {t.v02.clusterBadgePrefix}
+                                  {poi.report_count}{" "}
+                                  {t.v02.clusterBadgeSuffix}
+                                </span>
+                              )}
+                            </div>
                             <div className="flex items-center gap-2 font-mono text-[11px] font-bold text-slate-700 tabular-nums">
                               <span>
                                 {t.workbench.credibility}: {cred}/100
@@ -578,21 +602,36 @@ export function FieldWorkOrderDock({
                         }`}
                       >
                         <div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold ${
-                                isResponding
-                                  ? "bg-sky-100 text-[#0c4a6e]"
-                                  : "bg-rose-100 text-[#991b1b]"
-                              }`}
-                            >
-                              <Droplets className="h-3 w-3" />
-                              <span>
-                                {isResponding
-                                  ? t.fieldDock.crewOnSite
-                                  : t.fieldDock.awaitingRescue}
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                                  isResponding
+                                    ? "bg-sky-100 text-[#0c4a6e]"
+                                    : "bg-rose-100 text-[#991b1b]"
+                                }`}
+                              >
+                                <Droplets className="h-3 w-3" />
+                                <span>
+                                  {isResponding
+                                    ? t.fieldDock.crewOnSite
+                                    : t.fieldDock.awaitingRescue}
+                                </span>
                               </span>
-                            </span>
+                              {poi.report_track === "sos_emergency" && (
+                                <span className="inline-flex items-center gap-1 rounded-md bg-[#b91c1c] px-2 py-0.5 text-[10px] font-bold text-white">
+                                  <Siren className="h-3 w-3" />
+                                  <span>{t.v02.sosBadge}</span>
+                                </span>
+                              )}
+                              {(poi.report_count ?? 1) > 1 && (
+                                <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 tabular-nums">
+                                  {t.v02.clusterBadgePrefix}
+                                  {poi.report_count}{" "}
+                                  {t.v02.clusterBadgeSuffix}
+                                </span>
+                              )}
+                            </div>
                             <span className="font-mono text-[11px] font-bold text-slate-800 tabular-nums">
                               P{poi.priority_score} ·{" "}
                               {poi.verification?.estimated_depth_cm ??
@@ -606,6 +645,15 @@ export function FieldWorkOrderDock({
                           </h3>
                           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-600">
                             <span>{zoneLabel}</span>
+                            {poi.sos_contact_masked && (
+                              <>
+                                <span>·</span>
+                                <span className="inline-flex items-center gap-1 font-mono font-bold text-[#b91c1c]">
+                                  <PhoneCall className="h-3 w-3" />
+                                  <span>{poi.sos_contact_masked}</span>
+                                </span>
+                              </>
+                            )}
                             {poi.assigned_unit && (
                               <>
                                 <span>·</span>
@@ -635,14 +683,31 @@ export function FieldWorkOrderDock({
                                 <span>{t.workbench.actions.claim}</span>
                               </button>
                             ) : (
-                              <button
-                                type="button"
-                                onClick={() => onReviewAction(poi, "resolved")}
-                                className="inline-flex items-center gap-1 rounded-lg bg-[#15803d] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-800"
-                              >
-                                <CheckCircle2 className="h-3 w-3" />
-                                <span>{t.workbench.actions.resolve}</span>
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => onReviewAction(poi, "resolved")}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-[#15803d] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-800"
+                                >
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  <span>{t.workbench.actions.resolve}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onReviewAction(
+                                      poi,
+                                      "verified",
+                                      "",
+                                      "Released back to rescue dispatch pool"
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-200"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  <span>{t.v02.releasePoolBtn}</span>
+                                </button>
+                              </>
                             )}
                             <button
                               type="button"

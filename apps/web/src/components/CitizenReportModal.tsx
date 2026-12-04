@@ -1,9 +1,11 @@
 "use client";
 
 import React, { useState } from "react";
-import { Camera, Crosshair, MapPin, PhoneCall, X } from "lucide-react";
-import type { CityProfileConfig, HazardPOI } from "@/lib/types";
-import { api } from "@/lib/api";
+import { Camera, Crosshair, MapPin, PhoneCall, Siren, X } from "lucide-react";
+import type { CityProfileConfig, HazardPOI, ReportTrack } from "@/lib/types";
+import { ApiError, api, getOrCreateDeviceToken } from "@/lib/api";
+import { compressImageForUpload } from "@/lib/imageCompress";
+import { enqueueOfflineReport, fileToDataUrl } from "@/lib/offlineQueue";
 import { useI18n } from "@/i18n/context";
 
 interface CitizenReportModalProps {
@@ -14,6 +16,7 @@ interface CitizenReportModalProps {
   onUpdateCoords: (coords: { lat: number; lng: number }) => void;
   onClose: () => void;
   onCreated: (poi: HazardPOI) => void;
+  onQueuedOffline?: () => void;
 }
 
 const DEPTH_PRESETS = [
@@ -31,24 +34,43 @@ export function CitizenReportModal({
   onUpdateCoords,
   onClose,
   onCreated,
+  onQueuedOffline,
 }: CitizenReportModalProps) {
   const { lang, t } = useI18n();
+  const [reportTrack, setReportTrack] = useState<ReportTrack>("standard_flood");
+  const [contactPhone, setContactPhone] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [depthCm, setDepthCm] = useState(30);
   const [reporterName, setReporterName] = useState("");
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [compressionInfo, setCompressionInfo] = useState<{
+    origKb: number;
+    compKb: number;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const isDark = theme === "dark";
 
-  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0] || null;
-    setPhotoFile(file);
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0] || null;
+    if (!rawFile) {
+      setPhotoFile(null);
+      setCompressionInfo(null);
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      setPreviewUrl(null);
+      return;
+    }
+    const compressed = await compressImageForUpload(rawFile, 1280, 0.82);
+    setPhotoFile(compressed.file);
+    setCompressionInfo({
+      origKb: Math.max(1, Math.round(compressed.originalBytes / 1024)),
+      compKb: Math.max(1, Math.round(compressed.compressedBytes / 1024)),
+    });
     if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setPreviewUrl(file ? URL.createObjectURL(file) : null);
+    setPreviewUrl(URL.createObjectURL(compressed.file));
   };
 
   const handleUseGps = () => {
@@ -85,6 +107,8 @@ export function CitizenReportModal({
     setSubmitting(true);
     setErrorMsg(null);
 
+    const deviceToken = getOrCreateDeviceToken();
+    const cleanName = reporterName.trim() || "Anonymous Citizen";
     try {
       const formData = new FormData();
       formData.append("title", title.trim());
@@ -92,17 +116,40 @@ export function CitizenReportModal({
       formData.append("latitude", String(coords.lat));
       formData.append("longitude", String(coords.lng));
       formData.append("reported_depth_cm", String(depthCm));
-      formData.append(
-        "reporter_name",
-        reporterName.trim() || "Anonymous Citizen"
-      );
+      formData.append("reporter_name", cleanName);
+      formData.append("report_track", reportTrack);
+      if (reportTrack === "sos_emergency" && contactPhone.trim()) {
+        formData.append("contact_phone", contactPhone.trim());
+      }
+      if (deviceToken) {
+        formData.append("device_token", deviceToken);
+      }
       if (photoFile) {
         formData.append("photo", photoFile);
       }
       const created = await api.createPoi(formData);
       onCreated(created);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Submission failed");
+      if (!(err instanceof ApiError)) {
+        const photoDataUrl = photoFile ? await fileToDataUrl(photoFile) : null;
+        enqueueOfflineReport({
+          title: title.trim(),
+          description: description.trim(),
+          latitude: coords.lat,
+          longitude: coords.lng,
+          reported_depth_cm: depthCm,
+          reporter_name: cleanName,
+          report_track: reportTrack,
+          contact_phone:
+            reportTrack === "sos_emergency" ? contactPhone.trim() : undefined,
+          device_token: deviceToken || undefined,
+          photoDataUrl,
+          photoName: photoFile?.name || null,
+        });
+        onQueuedOffline?.();
+        return;
+      }
+      setErrorMsg(err.message || "Submission failed");
     } finally {
       setSubmitting(false);
     }
@@ -175,20 +222,83 @@ export function CitizenReportModal({
             </div>
           </div>
 
+          {/* v0.2 Urgency Track Switch (Standard Flood vs SOS Emergency) */}
+          <div>
+            <label className="block text-xs font-semibold">
+              {t.v02.trackLabel}
+            </label>
+            <div className="mt-1.5 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setReportTrack("standard_flood")}
+                className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                  reportTrack === "standard_flood"
+                    ? isDark
+                      ? "border-sky-500 bg-sky-600 text-white"
+                      : "border-[#0284c7] bg-[#0284c7] text-white"
+                    : isDark
+                    ? "border-slate-700 bg-slate-900/60 text-slate-300 hover:bg-slate-800"
+                    : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                {t.v02.trackStandard}
+              </button>
+              <button
+                type="button"
+                onClick={() => setReportTrack("sos_emergency")}
+                className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                  reportTrack === "sos_emergency"
+                    ? "border-[#b91c1c] bg-[#b91c1c] text-white shadow-sm"
+                    : isDark
+                    ? "border-rose-500/40 bg-rose-950/30 text-rose-200 hover:bg-rose-900/40"
+                    : "border-rose-300 bg-rose-50 text-[#991b1b] hover:bg-rose-100"
+                }`}
+              >
+                <Siren className="h-3.5 w-3.5" />
+                <span>{t.v02.trackSos}</span>
+              </button>
+            </div>
+            {reportTrack === "sos_emergency" && (
+              <div
+                className={`mt-2 space-y-2 rounded-xl p-3 text-xs ${
+                  isDark
+                    ? "bg-rose-950/60 text-rose-100"
+                    : "bg-rose-50 text-[#991b1b]"
+                }`}
+              >
+                <p className="leading-relaxed font-medium">{t.v02.sosHint}</p>
+                <div>
+                  <label className="block text-[11px] font-bold">
+                    {t.v02.sosPhoneLabel}
+                  </label>
+                  <input
+                    type="tel"
+                    value={contactPhone}
+                    onChange={(e) => setContactPhone(e.target.value)}
+                    placeholder={t.v02.sosPhonePlaceholder}
+                    className={`mt-1 w-full rounded-lg border px-3 py-1.5 text-sm focus:border-rose-500 focus:outline-none ${
+                      isDark
+                        ? "border-rose-400/40 bg-slate-900 text-white placeholder:text-slate-400"
+                        : "border-rose-300 bg-white text-slate-900 placeholder:text-slate-500"
+                    }`}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Location Picker */}
           <div
-            className={`rounded-xl border p-3 ${
-              isDark
-                ? "border-slate-700/70 bg-slate-900/70"
-                : "border-slate-200 bg-slate-50"
+            className={`rounded-xl p-3 ${
+              isDark ? "bg-slate-900/70" : "bg-slate-50"
             }`}
           >
             <div className="flex items-center justify-between text-xs font-medium">
               <span className="flex items-center gap-1.5">
-                <MapPin className="h-3.5 w-3.5 text-sky-600" />
+                <MapPin className="h-3.5 w-3.5 text-[#0369a1]" />
                 <span>{t.reportModal.coordsLabel}</span>
               </span>
-              <span className="font-mono font-semibold text-sky-600 tabular-nums">
+              <span className="font-mono font-semibold text-[#0369a1] tabular-nums">
                 {coords.lat.toFixed(5)}, {coords.lng.toFixed(5)}
               </span>
             </div>
@@ -208,7 +318,7 @@ export function CitizenReportModal({
               <button
                 type="button"
                 onClick={onRequestMapPick}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#0284c7] px-3 py-2 text-xs font-semibold text-white hover:bg-sky-700"
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#0369a1] px-3 py-2 text-xs font-semibold text-white hover:bg-[#0c4a6e]"
               >
                 <MapPin className="h-3.5 w-3.5" />
                 <span>{t.reportModal.pickOnMap}</span>
@@ -230,7 +340,7 @@ export function CitizenReportModal({
               className={`mt-1 w-full rounded-lg border px-3 py-2 text-base focus:border-sky-500 focus:outline-none sm:text-sm ${
                 isDark
                   ? "border-slate-700 bg-[var(--surface-input)] text-white placeholder:text-slate-400"
-                  : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-400"
+                  : "border-slate-300 bg-white text-slate-900 placeholder:text-slate-500"
               }`}
             />
           </div>
@@ -295,6 +405,12 @@ export function CitizenReportModal({
                 className="hidden"
               />
             </label>
+            {compressionInfo && (
+              <p className="mt-1 text-[11px] font-medium text-emerald-700">
+                {t.v02.compressedCaption} ({compressionInfo.origKb} KB →{" "}
+                {compressionInfo.compKb} KB)
+              </p>
+            )}
           </div>
 
           {/* Description */}
