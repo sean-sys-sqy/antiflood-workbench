@@ -16,10 +16,12 @@ import {
   History,
   Layers,
   List,
+  LocateFixed,
   LogOut,
   MapPin,
   Megaphone,
   Moon,
+  Navigation,
   PhoneCall,
   Plus,
   RefreshCw,
@@ -36,8 +38,12 @@ import {
 } from "lucide-react";
 import { useI18n } from "@/i18n/context";
 import { api, getOrCreateDeviceToken, resolveAssetUrl } from "@/lib/api";
+import { buildCitizenDirectGuidance } from "@/lib/geo";
 import type {
+  AdvisoryAudience,
+  AdvisoryDraftResponse,
   AdvisorySeverity,
+  AdvisorySourceRole,
   AISettings,
   AITestResult,
   AuditLogItem,
@@ -54,7 +60,7 @@ import { FieldWorkOrderDock, type FieldRole } from "./FieldWorkOrderDock";
 import { FloodMap } from "./FloodMap";
 import { RoleGate, type UserTier } from "./RoleGate";
 
-type ModuleKey = "incidents" | "ibf" | "visrisk" | "settings";
+type ModuleKey = "incidents" | "announcements" | "ibf" | "visrisk" | "settings";
 type IbFTabKey = "existing" | "exposed" | "impacted";
 type WorkbenchRole = "field_verifier" | "rescue_unit" | "command_admin";
 
@@ -117,7 +123,30 @@ export function WorkbenchApp() {
 
   // Citizen state
   const [citizenListOpen, setCitizenListOpen] = useState(false);
+  const [citizenNoticesOpen, setCitizenNoticesOpen] = useState(false);
   const [hotlinesOpen, setHotlinesOpen] = useState(false);
+  const [userLocation, setUserLocation] = useState<{
+    lat: number;
+    lng: number;
+  } | null>(null);
+  const [pinningUserLocation, setPinningUserLocation] = useState(false);
+
+  // Field incoming broadcast banner dismiss state
+  const [fieldBannerDismissedId, setFieldBannerDismissedId] = useState<
+    string | null
+  >(null);
+
+  // Governance AI Announcements studio state
+  const [govZoneId, setGovZoneId] = useState<string>("");
+  const [govSeverity, setGovSeverity] = useState<AdvisorySeverity>("warning");
+  const [govTitleEn, setGovTitleEn] = useState("");
+  const [govTitleZh, setGovTitleZh] = useState("");
+  const [govMsgEn, setGovMsgEn] = useState("");
+  const [govMsgZh, setGovMsgZh] = useState("");
+  const [govUnitName, setGovUnitName] = useState("Municipal Flood Command Center");
+  const [govDrafting, setGovDrafting] = useState(false);
+  const [govPublishing, setGovPublishing] = useState(false);
+  const [govDraftMeta, setGovDraftMeta] = useState<string | null>(null);
 
   // IbF state
   const [ibfTab, setIbfTab] = useState<IbFTabKey>("existing");
@@ -368,29 +397,56 @@ export function WorkbenchApp() {
     overrideUnit?: string
   ) => {
     try {
+      const wasPending = poi.status === "pending_review";
       const updated = await api.reviewPoi(poi.id, {
         status: nextStatus,
         actor_role: role,
         actor_name: t.workbench.roles[role],
         assigned_unit: overrideUnit ?? (assignedUnitInput || poi.assigned_unit),
         note: moderatorNoteInput,
+        auto_broadcast: true,
       });
       setPois((prev) => prev.map((p) => (p.id === poi.id ? updated : p)));
       setModeratorNoteInput("");
-      const logs = await api.listAuditLogs();
+      const [logs, advs] = await Promise.all([
+        api.listAuditLogs(),
+        wasPending && nextStatus === "verified"
+          ? api.listAdvisories()
+          : Promise.resolve(advisories),
+      ]);
       setAuditLogs(logs);
-      showToast(`${t.status[nextStatus]}: ${poi.title}`);
+      if (wasPending && nextStatus === "verified") {
+        setAdvisories(advs);
+        showToast(t.fieldDock.autoBroadcastToast);
+      } else {
+        showToast(`${t.status[nextStatus]}: ${poi.title}`);
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Update failed");
     }
+  };
+
+  const handleDraftAdvisory = async (payload: {
+    zone_id: string | null;
+    severity: AdvisorySeverity;
+    source_role: AdvisorySourceRole;
+    audience: AdvisoryAudience;
+  }): Promise<AdvisoryDraftResponse> => {
+    return api.draftAdvisory(payload);
   };
 
   const handleCreateAdvisory = async (payload: {
     zone_id: string | null;
     poi_id?: string | null;
     severity: AdvisorySeverity;
-    title: string;
-    message: string;
+    title?: string;
+    message?: string;
+    title_en?: string;
+    title_zh?: string;
+    message_en?: string;
+    message_zh?: string;
+    source_role?: AdvisorySourceRole;
+    audience?: AdvisoryAudience;
     issued_by_unit: string;
   }) => {
     try {
@@ -398,9 +454,87 @@ export function WorkbenchApp() {
       setAdvisories((prev) => [created, ...prev]);
       const logs = await api.listAuditLogs();
       setAuditLogs(logs);
-      showToast(t.fieldDock.advisorySent);
+      showToast(
+        payload.source_role === "governance"
+          ? t.govAnnouncements.publishedToast
+          : t.fieldDock.advisorySent
+      );
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Advisory publish failed");
+    }
+  };
+
+  const handleLocateCitizen = () => {
+    if (typeof navigator !== "undefined" && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const coords = {
+            lat: Number(pos.coords.latitude.toFixed(6)),
+            lng: Number(pos.coords.longitude.toFixed(6)),
+          };
+          setUserLocation(coords);
+          setPinningUserLocation(false);
+          showToast(t.citizen.locationSetToast);
+        },
+        () => {
+          setPinningUserLocation(true);
+        },
+        { enableHighAccuracy: false, timeout: 4000 }
+      );
+    } else {
+      setPinningUserLocation(true);
+    }
+  };
+
+  const handleGovAiDraft = async () => {
+    setGovDrafting(true);
+    try {
+      const draft = await api.draftAdvisory({
+        zone_id: govZoneId || null,
+        severity: govSeverity,
+        source_role: "governance",
+        audience: "all",
+      });
+      setGovTitleEn(draft.title_en);
+      setGovTitleZh(draft.title_zh);
+      setGovMsgEn(draft.message_en);
+      setGovMsgZh(draft.message_zh);
+      setGovDraftMeta(
+        draft.fallback_reason
+          ? `${draft.provider}/${draft.model} (${draft.fallback_reason})`
+          : `${draft.provider}/${draft.model}`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "AI draft failed");
+    } finally {
+      setGovDrafting(false);
+    }
+  };
+
+  const handlePublishGovAnnouncement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!govTitleEn.trim() && !govTitleZh.trim()) return;
+    if (!govMsgEn.trim() && !govMsgZh.trim()) return;
+    setGovPublishing(true);
+    try {
+      await handleCreateAdvisory({
+        zone_id: govZoneId || null,
+        severity: govSeverity,
+        title_en: (govTitleEn || govTitleZh).trim(),
+        title_zh: (govTitleZh || govTitleEn).trim(),
+        message_en: (govMsgEn || govMsgZh).trim(),
+        message_zh: (govMsgZh || govMsgEn).trim(),
+        source_role: "governance",
+        audience: "all",
+        issued_by_unit: govUnitName.trim() || "Flood Command Center",
+      });
+      setGovTitleEn("");
+      setGovTitleZh("");
+      setGovMsgEn("");
+      setGovMsgZh("");
+      setGovDraftMeta(null);
+    } finally {
+      setGovPublishing(false);
     }
   };
 
@@ -581,9 +715,16 @@ export function WorkbenchApp() {
             riskOpacity={riskOpacity}
             focusZoneId={focusZoneId}
             resetViewSignal={resetViewSignal}
-            pickingMode={pickingMode}
+            pickingMode={pickingMode || pinningUserLocation}
             pickedCoords={pickedCoords}
+            userLocation={userLocation}
             onPickCoords={(coords) => {
+              if (pinningUserLocation) {
+                setUserLocation(coords);
+                setPinningUserLocation(false);
+                showToast(t.citizen.locationSetToast);
+                return;
+              }
               setPickedCoords(coords);
               setPickingMode(false);
               setReportOpen(true);
@@ -610,6 +751,19 @@ export function WorkbenchApp() {
             </div>
 
             <div className="pointer-events-auto flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleLocateCitizen}
+                className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold shadow-sm ${
+                  userLocation
+                    ? "border-[#15803d] bg-[#15803d] text-white"
+                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                <LocateFixed className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{t.citizen.locateMeBtn}</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setShowRiskZones((v) => !v)}
@@ -643,15 +797,23 @@ export function WorkbenchApp() {
             </div>
           </div>
 
-          {/* Picking Banner */}
-          {pickingMode && (
+          {/* Picking / User Location Banner */}
+          {(pickingMode || pinningUserLocation) && (
             <div className="absolute left-1/2 top-16 z-30 flex -translate-x-1/2 items-center gap-3 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-xl">
-              <span>{t.citizen.pickingHint}</span>
+              <span>
+                {pinningUserLocation
+                  ? t.citizen.pinLocationHint
+                  : t.citizen.pickingHint}
+              </span>
               <button
                 type="button"
                 onClick={() => {
-                  setPickingMode(false);
-                  setReportOpen(true);
+                  if (pinningUserLocation) {
+                    setPinningUserLocation(false);
+                  } else {
+                    setPickingMode(false);
+                    setReportOpen(true);
+                  }
                 }}
                 className="rounded-md bg-white/15 px-2.5 py-1 text-xs"
               >
@@ -660,57 +822,99 @@ export function WorkbenchApp() {
             </div>
           )}
 
-          {/* Live Rescue Advisory Banner for Citizens (pushed from Rescue Unit) */}
+          {/* Live Bilingual Announcement / Broadcast Banner for Citizens with Source Attribution */}
           {advisories.length > 0 &&
             advisories[0].id !== dismissedAdvisoryId &&
-            !pickingMode && (
-              <div className="pointer-events-auto absolute left-3 top-[68px] z-20 max-w-md rounded-xl border border-amber-300 bg-white/95 px-3.5 py-2.5 shadow-lg backdrop-blur-xs">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-start gap-2">
-                    <span
-                      className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${
-                        advisories[0].severity === "evacuate"
-                          ? "bg-rose-100 text-[#991b1b]"
-                          : "bg-amber-100 text-[#92400e]"
-                      }`}
-                    >
-                      <Megaphone className="h-3.5 w-3.5" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-[#92400e]">
-                        <span>{t.fieldDock.liveBannerPrefix}</span>
-                        <span>·</span>
-                        <span>
-                          {advisories[0].zone_id
-                            ? lang === "zh"
-                              ? advisories[0].zone_name_zh
-                              : advisories[0].zone_name_en
-                            : t.fieldDock.citywideOption}
-                        </span>
+            !pickingMode &&
+            !pinningUserLocation && (() => {
+              const latest = advisories[0];
+              const advTitle =
+                lang === "zh"
+                  ? latest.title_zh || latest.title
+                  : latest.title_en || latest.title;
+              const advMsg =
+                lang === "zh"
+                  ? latest.message_zh || latest.message
+                  : latest.message_en || latest.message;
+              const srcLabel =
+                t.advisorySources[
+                  latest.source_role as keyof typeof t.advisorySources
+                ] || latest.issued_by_unit;
+              return (
+                <div className="pointer-events-auto absolute left-3 top-[68px] z-20 max-w-md rounded-xl border border-amber-300 bg-white/95 px-3.5 py-2.5 shadow-lg backdrop-blur-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2">
+                      <span
+                        className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${
+                          latest.severity === "evacuate"
+                            ? "bg-rose-100 text-[#991b1b]"
+                            : latest.source_role === "governance"
+                            ? "bg-[#164e87] text-white"
+                            : "bg-amber-100 text-[#92400e]"
+                        }`}
+                      >
+                        <Megaphone className="h-3.5 w-3.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                          <span
+                            className={`rounded px-1.5 py-0 text-[11px] ${
+                              latest.source_role === "governance"
+                                ? "bg-[#164e87] text-white"
+                                : latest.source_role === "rescue_unit"
+                                ? "bg-[#0e7490] text-white"
+                                : latest.source_role === "field_verifier"
+                                ? "bg-[#0c4a6e] text-white"
+                                : "bg-amber-100 text-[#92400e]"
+                            }`}
+                          >
+                            {srcLabel}
+                          </span>
+                          <span className="text-slate-600">
+                            {latest.zone_id
+                              ? lang === "zh"
+                                ? latest.zone_name_zh
+                                : latest.zone_name_en
+                              : t.fieldDock.citywideOption}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-xs font-bold text-slate-900">
+                          {advTitle}
+                        </div>
+                        <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-slate-700">
+                          {advMsg}
+                        </p>
+                        {advisories.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCitizenListOpen(false);
+                              setHotlinesOpen(false);
+                              setCitizenNoticesOpen(true);
+                            }}
+                            className="mt-1 text-[11px] font-bold text-[#0369a1] hover:underline"
+                          >
+                            {t.citizen.viewAllNotices} ({advisories.length}) →
+                          </button>
+                        )}
                       </div>
-                      <div className="mt-0.5 text-xs font-bold text-slate-900">
-                        {advisories[0].title}
-                      </div>
-                      <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-slate-600">
-                        {advisories[0].message}
-                      </p>
                     </div>
+                    <button
+                      type="button"
+                      aria-label="Dismiss advisory"
+                      onClick={() => setDismissedAdvisoryId(latest.id)}
+                      className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    aria-label="Dismiss advisory"
-                    onClick={() => setDismissedAdvisoryId(advisories[0].id)}
-                    className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
           {/* Citizen Public Safety Card (when a POI is clicked) */}
           {selectedPoi && detailOpen && (
-            <div className="pointer-events-auto absolute bottom-20 left-3 right-3 z-20 max-h-[56vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:left-auto sm:right-3 sm:top-20 sm:bottom-auto sm:w-[360px]">
+            <div className="pointer-events-auto absolute bottom-20 left-3 right-3 z-20 max-h-[60vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:left-auto sm:right-3 sm:top-20 sm:bottom-auto sm:max-h-[78vh] sm:w-[368px]">
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <span
@@ -752,6 +956,52 @@ export function WorkbenchApp() {
                   cm
                 </span>
               </div>
+
+              {(() => {
+                const guidance = buildCitizenDirectGuidance(
+                  selectedPoi,
+                  userLocation,
+                  lang
+                );
+                const boxCls =
+                  guidance.riskTone === "danger"
+                    ? "border-rose-200 bg-rose-50 text-[#991b1b]"
+                    : guidance.riskTone === "caution"
+                    ? "border-amber-200 bg-amber-50 text-[#92400e]"
+                    : "border-emerald-200 bg-emerald-50 text-[#166534]";
+                return (
+                  <div className={`mt-3 rounded-xl border p-3 text-xs ${boxCls}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 font-bold">
+                      <span className="flex items-center gap-1.5">
+                        <Navigation className="h-3.5 w-3.5" />
+                        <span>{t.citizen.directAiTitle}</span>
+                      </span>
+                      {guidance.distanceLabel ? (
+                        <span className="rounded bg-white/80 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-900">
+                          {guidance.distanceLabel}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDetailOpen(false);
+                            setPinningUserLocation(true);
+                          }}
+                          className="rounded bg-white px-2 py-0.5 text-[11px] font-bold text-[#0369a1] underline"
+                        >
+                          {t.citizen.pinMyLocationBtn}
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-1.5 font-bold leading-relaxed text-slate-900">
+                      {guidance.headline}
+                    </div>
+                    <p className="mt-1 leading-relaxed text-slate-800">
+                      {guidance.proximityAdvice}
+                    </p>
+                  </div>
+                );
+              })()}
 
               {selectedPoi.verification && (
                 <div className="mt-3 rounded-xl bg-sky-50 p-3 text-xs text-slate-800">
@@ -856,6 +1106,76 @@ export function WorkbenchApp() {
             </div>
           )}
 
+          {/* Expandable All Live Announcements & Broadcasts Drawer for Citizens */}
+          {citizenNoticesOpen && (
+            <div className="hud-scroll pointer-events-auto absolute bottom-20 left-1/2 z-20 max-h-[54vh] w-[min(460px,calc(100%-24px))] -translate-x-1/2 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <span className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                  <Megaphone className="h-4 w-4 text-[#0369a1]" />
+                  {t.citizen.noticesTitle} ({advisories.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCitizenNoticesOpen(false)}
+                  className="rounded p-1 text-slate-400 hover:bg-slate-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="mt-2.5 space-y-2.5">
+                {advisories.map((adv) => {
+                  const advTitle =
+                    lang === "zh"
+                      ? adv.title_zh || adv.title
+                      : adv.title_en || adv.title;
+                  const advMsg =
+                    lang === "zh"
+                      ? adv.message_zh || adv.message
+                      : adv.message_en || adv.message;
+                  const srcLabel =
+                    t.advisorySources[
+                      adv.source_role as keyof typeof t.advisorySources
+                    ] || adv.issued_by_unit;
+                  return (
+                    <div
+                      key={adv.id}
+                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                            adv.source_role === "governance"
+                              ? "bg-[#164e87] text-white"
+                              : adv.source_role === "rescue_unit"
+                              ? "bg-[#0e7490] text-white"
+                              : adv.source_role === "field_verifier"
+                              ? "bg-[#0c4a6e] text-white"
+                              : "bg-amber-100 text-[#92400e]"
+                          }`}
+                        >
+                          {srcLabel}
+                        </span>
+                        <span className="text-[11px] text-slate-600">
+                          {adv.zone_id
+                            ? lang === "zh"
+                              ? adv.zone_name_zh
+                              : adv.zone_name_en
+                            : t.fieldDock.citywideOption}
+                        </span>
+                      </div>
+                      <h4 className="mt-1.5 font-bold text-slate-900">
+                        {advTitle}
+                      </h4>
+                      <p className="mt-0.5 leading-relaxed text-slate-700">
+                        {advMsg}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Hotlines Popover */}
           {hotlinesOpen && (
             <div className="pointer-events-auto absolute bottom-20 left-1/2 z-20 w-[min(360px,calc(100%-24px))] -translate-x-1/2 rounded-2xl border border-rose-200 bg-white p-4 shadow-2xl">
@@ -896,6 +1216,7 @@ export function WorkbenchApp() {
               type="button"
               onClick={() => {
                 setCitizenListOpen(false);
+                setCitizenNoticesOpen(false);
                 setHotlinesOpen(false);
                 setReportOpen(true);
               }}
@@ -908,6 +1229,7 @@ export function WorkbenchApp() {
               type="button"
               onClick={() => {
                 setHotlinesOpen(false);
+                setCitizenNoticesOpen(false);
                 setCitizenListOpen((v) => !v);
               }}
               className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
@@ -921,6 +1243,21 @@ export function WorkbenchApp() {
               type="button"
               onClick={() => {
                 setCitizenListOpen(false);
+                setHotlinesOpen(false);
+                setCitizenNoticesOpen((v) => !v);
+              }}
+              className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-[#164e87] hover:bg-blue-50"
+            >
+              <Megaphone className="h-4 w-4" />
+              <span>
+                {t.citizen.noticesBtn} ({advisories.length})
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCitizenListOpen(false);
+                setCitizenNoticesOpen(false);
                 setHotlinesOpen((v) => !v);
               }}
               className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50"
@@ -982,6 +1319,11 @@ export function WorkbenchApp() {
           label: t.rail.incidents,
           icon: AlertTriangle,
           badge: incidentKpis.pending,
+        },
+        {
+          key: "announcements" as ModuleKey,
+          label: t.rail.announcements,
+          icon: Megaphone,
         },
         { key: "ibf" as ModuleKey, label: t.rail.ibf, icon: Activity },
         { key: "visrisk" as ModuleKey, label: t.rail.visrisk, icon: BarChart3 },
@@ -1476,6 +1818,51 @@ export function WorkbenchApp() {
                 </div>
               )}
 
+              {/* Incoming Live Broadcast Bar for Field Collaborator (Bidirectional Awareness) */}
+              {!isGov &&
+                advisories.length > 0 &&
+                advisories[0].id !== fieldBannerDismissedId && (() => {
+                  const latest = advisories[0];
+                  const advTitle =
+                    lang === "zh"
+                      ? latest.title_zh || latest.title
+                      : latest.title_en || latest.title;
+                  const advMsg =
+                    lang === "zh"
+                      ? latest.message_zh || latest.message
+                      : latest.message_en || latest.message;
+                  const srcLabel =
+                    t.advisorySources[
+                      latest.source_role as keyof typeof t.advisorySources
+                    ] || latest.issued_by_unit;
+                  return (
+                    <div className="pointer-events-auto absolute left-3 top-14 z-20 max-w-sm rounded-xl border border-cyan-300 bg-white/95 px-3 py-2 shadow-lg">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                            <span className="rounded bg-[#0c4a6e] px-1.5 py-0 text-white">
+                              {t.fieldDock.incomingBannerLabel} · {srcLabel}
+                            </span>
+                          </div>
+                          <div className="mt-1 line-clamp-1 text-xs font-bold text-slate-900">
+                            {advTitle}
+                          </div>
+                          <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-600">
+                            {advMsg}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setFieldBannerDismissedId(latest.id)}
+                          className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+
               {/* Bottom-Left Floating White Hazards Legend (matching image_yCQcYIb.png) */}
               <div className="pointer-events-auto absolute bottom-3 left-3 z-20 hidden rounded-lg border border-slate-200 bg-white/95 px-3.5 py-2.5 text-xs text-slate-800 shadow-md md:block">
                 <div className="font-bold text-slate-900">
@@ -1563,7 +1950,53 @@ export function WorkbenchApp() {
                     </div>
                   )}
 
-                  {selectedPoi.verification && (
+                  {(() => {
+                const guidance = buildCitizenDirectGuidance(
+                  selectedPoi,
+                  userLocation,
+                  lang
+                );
+                const boxCls =
+                  guidance.riskTone === "danger"
+                    ? "border-rose-200 bg-rose-50 text-[#991b1b]"
+                    : guidance.riskTone === "caution"
+                    ? "border-amber-200 bg-amber-50 text-[#92400e]"
+                    : "border-emerald-200 bg-emerald-50 text-[#166534]";
+                return (
+                  <div className={`mt-3 rounded-xl border p-3 text-xs ${boxCls}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 font-bold">
+                      <span className="flex items-center gap-1.5">
+                        <Navigation className="h-3.5 w-3.5" />
+                        <span>{t.citizen.directAiTitle}</span>
+                      </span>
+                      {guidance.distanceLabel ? (
+                        <span className="rounded bg-white/80 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-900">
+                          {guidance.distanceLabel}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDetailOpen(false);
+                            setPinningUserLocation(true);
+                          }}
+                          className="rounded bg-white px-2 py-0.5 text-[11px] font-bold text-[#0369a1] underline"
+                        >
+                          {t.citizen.pinMyLocationBtn}
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-1.5 font-bold leading-relaxed text-slate-900">
+                      {guidance.headline}
+                    </div>
+                    <p className="mt-1 leading-relaxed text-slate-800">
+                      {guidance.proximityAdvice}
+                    </p>
+                  </div>
+                );
+              })()}
+
+              {selectedPoi.verification && (
                     <div className="mt-3 space-y-2.5 rounded-xl bg-slate-50 p-3 text-xs">
                       <div className="flex items-center justify-between">
                         <span className="flex items-center gap-1 font-bold text-[#164e87]">
@@ -2347,6 +2780,239 @@ export function WorkbenchApp() {
             </>
           )}
 
+          {/* ==================== MODULE: GOVERNANCE ANNOUNCEMENTS STUDIO (AI Draft + Publish) ==================== */}
+          {activeModule === "announcements" && isGov && (
+            <div className="hud-scroll absolute inset-0 z-40 overflow-y-auto bg-[#f3f4f6] p-4 text-slate-900 md:p-6">
+              <div className="mx-auto grid max-w-6xl items-start gap-5 lg:grid-cols-12">
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-6">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Megaphone className="h-5 w-5 text-[#c82333]" />
+                        <h2 className="text-base font-bold text-slate-900">
+                          {t.govAnnouncements.title}
+                        </h2>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-600">
+                        {t.govAnnouncements.subtitle}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={govDrafting}
+                      onClick={handleGovAiDraft}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-100 px-3 py-2 text-xs font-bold text-[#92400e] hover:bg-amber-200 disabled:opacity-60"
+                    >
+                      <Sparkles className="h-4 w-4" />
+                      <span>
+                        {govDrafting
+                          ? t.govAnnouncements.drafting
+                          : t.govAnnouncements.aiDraftBtn}
+                      </span>
+                    </button>
+                  </div>
+
+                  {govDraftMeta && (
+                    <div className="mt-3 rounded-lg bg-amber-50 px-3 py-1.5 text-[11px] font-semibold text-[#92400e]">
+                      AI Draft: {govDraftMeta}
+                    </div>
+                  )}
+
+                  <form
+                    onSubmit={handlePublishGovAnnouncement}
+                    className="mt-4 space-y-3"
+                  >
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-800">
+                          {t.fieldDock.targetZoneLabel}
+                        </label>
+                        <select
+                          value={govZoneId}
+                          onChange={(e) => setGovZoneId(e.target.value)}
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-base text-slate-900 md:text-xs"
+                        >
+                          <option value="">{t.fieldDock.citywideOption}</option>
+                          {cityConfig.risk_zones.features.map((f) => {
+                            const zId = String(f.properties?.zone_id || "");
+                            const zName =
+                              lang === "zh"
+                                ? String(
+                                    f.properties?.name_zh ||
+                                      f.properties?.name_en
+                                  )
+                                : String(
+                                    f.properties?.name_en ||
+                                      f.properties?.name_zh
+                                  );
+                            return (
+                              <option key={zId} value={zId}>
+                                {zName}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-800">
+                          {t.fieldDock.advisoryUnitLabel}
+                        </label>
+                        <input
+                          type="text"
+                          value={govUnitName}
+                          onChange={(e) => setGovUnitName(e.target.value)}
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-base text-slate-900 md:text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <span className="block text-xs font-bold text-slate-800">
+                        {t.fieldDock.severityLabel}
+                      </span>
+                      <div className="mt-1.5 flex flex-wrap gap-2">
+                        {(["detour", "warning", "evacuate"] as const).map(
+                          (sev) => (
+                            <button
+                              key={sev}
+                              type="button"
+                              onClick={() => setGovSeverity(sev)}
+                              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                                govSeverity === sev
+                                  ? "bg-[#164e87] text-white"
+                                  : "border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                              }`}
+                            >
+                              {t.fieldDock.severities[sev]}
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                      <div className="text-xs font-bold text-[#164e87]">
+                        {t.govAnnouncements.enSection}
+                      </div>
+                      <input
+                        type="text"
+                        value={govTitleEn}
+                        onChange={(e) => setGovTitleEn(e.target.value)}
+                        placeholder={t.fieldDock.advisoryTitlePlaceholder}
+                        className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 md:text-xs"
+                      />
+                      <textarea
+                        rows={2}
+                        value={govMsgEn}
+                        onChange={(e) => setGovMsgEn(e.target.value)}
+                        placeholder={t.fieldDock.advisoryMessagePlaceholder}
+                        className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 md:text-xs"
+                      />
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                      <div className="text-xs font-bold text-[#164e87]">
+                        {t.govAnnouncements.zhSection}
+                      </div>
+                      <input
+                        type="text"
+                        value={govTitleZh}
+                        onChange={(e) => setGovTitleZh(e.target.value)}
+                        placeholder="请输入中文公告标题（可由 AI 一键生成后修改）"
+                        className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 md:text-xs"
+                      />
+                      <textarea
+                        rows={2}
+                        value={govMsgZh}
+                        onChange={(e) => setGovMsgZh(e.target.value)}
+                        placeholder="请输入中文避险与调度正文..."
+                        className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 md:text-xs"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={govPublishing}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#c82333] px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-red-800 disabled:opacity-60"
+                    >
+                      <Megaphone className="h-4 w-4" />
+                      <span>
+                        {govPublishing
+                          ? t.govAnnouncements.publishing
+                          : t.govAnnouncements.publishBtn}
+                      </span>
+                    </button>
+                  </form>
+                </section>
+
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-6">
+                  <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                    <h3 className="text-base font-bold text-slate-900">
+                      {t.govAnnouncements.feedTitle} ({advisories.length})
+                    </h3>
+                  </div>
+                  <div className="mt-3 space-y-3">
+                    {advisories.map((adv) => {
+                      const advTitle =
+                        lang === "zh"
+                          ? adv.title_zh || adv.title
+                          : adv.title_en || adv.title;
+                      const advMsg =
+                        lang === "zh"
+                          ? adv.message_zh || adv.message
+                          : adv.message_en || adv.message;
+                      const srcLabel =
+                        t.advisorySources[
+                          adv.source_role as keyof typeof t.advisorySources
+                        ] || adv.issued_by_unit;
+                      return (
+                        <div
+                          key={adv.id}
+                          className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                                  adv.source_role === "governance"
+                                    ? "bg-[#164e87] text-white"
+                                    : adv.source_role === "rescue_unit"
+                                    ? "bg-[#0e7490] text-white"
+                                    : adv.source_role === "field_verifier"
+                                    ? "bg-[#0c4a6e] text-white"
+                                    : "bg-amber-100 text-[#92400e]"
+                                }`}
+                              >
+                                {t.govAnnouncements.fromPrefix}: {srcLabel}
+                              </span>
+                              <span className="rounded bg-white px-2 py-0.5 text-[11px] font-bold text-slate-700 ring-1 ring-slate-200">
+                                {t.fieldDock.severities[adv.severity] ||
+                                  adv.severity}
+                              </span>
+                            </div>
+                            <span className="text-[11px] text-slate-600">
+                              {adv.zone_id
+                                ? lang === "zh"
+                                  ? adv.zone_name_zh
+                                  : adv.zone_name_en
+                                : t.fieldDock.citywideOption}
+                            </span>
+                          </div>
+                          <h4 className="mt-2 font-bold text-slate-900">
+                            {advTitle}
+                          </h4>
+                          <p className="mt-1 leading-relaxed text-slate-700">
+                            {advMsg}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              </div>
+            </div>
+          )}
+
           {/* ==================== MODULE: SETTINGS OVERLAY (Unified Governance Light BIPAD Style) ==================== */}
           {activeModule === "settings" && isGov && (
             <div className="hud-scroll absolute inset-0 z-40 overflow-y-auto bg-[#f3f4f6] p-4 text-slate-900 md:p-6">
@@ -2656,6 +3322,7 @@ export function WorkbenchApp() {
               onFocusZone={(zoneId) => {
                 setFocusZoneId(zoneId);
               }}
+              onDraftAdvisory={handleDraftAdvisory}
               onCreateAdvisory={handleCreateAdvisory}
             />
           )}

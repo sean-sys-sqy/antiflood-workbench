@@ -18,7 +18,10 @@ import {
 } from "lucide-react";
 import { useI18n } from "@/i18n/context";
 import type {
+  AdvisoryAudience,
+  AdvisoryDraftResponse,
   AdvisorySeverity,
+  AdvisorySourceRole,
   CityConfigResponse,
   HazardPOI,
   POIStatus,
@@ -26,7 +29,12 @@ import type {
 } from "@/lib/types";
 
 export type FieldRole = "field_verifier" | "rescue_unit";
-type VerifierTab = "flagged" | "pending_screened" | "active" | "closed" | "all";
+type VerifierTab =
+  | "flagged"
+  | "pending_screened"
+  | "active"
+  | "closed"
+  | "broadcast";
 type RescueTab = "dispatches" | "high_risk" | "advisories";
 
 interface FieldWorkOrderDockProps {
@@ -43,12 +51,22 @@ interface FieldWorkOrderDockProps {
   ) => Promise<void>;
   onRetriage: (poiId: string) => Promise<void>;
   onFocusZone: (zoneId: string) => void;
+  onDraftAdvisory: (payload: {
+    zone_id: string | null;
+    severity: AdvisorySeverity;
+    source_role: AdvisorySourceRole;
+    audience: AdvisoryAudience;
+  }) => Promise<AdvisoryDraftResponse>;
   onCreateAdvisory: (payload: {
     zone_id: string | null;
     poi_id?: string | null;
     severity: AdvisorySeverity;
-    title: string;
-    message: string;
+    title_en: string;
+    title_zh: string;
+    message_en: string;
+    message_zh: string;
+    source_role: AdvisorySourceRole;
+    audience: AdvisoryAudience;
     issued_by_unit: string;
   }) => Promise<void>;
 }
@@ -82,6 +100,13 @@ const SEVERITY_BADGE_CLS: Record<string, string> = {
   detour: "bg-sky-100 text-[#0c4a6e]",
 };
 
+const SOURCE_BADGE_CLS: Record<string, string> = {
+  governance: "bg-[#164e87] text-white",
+  rescue_unit: "bg-[#0e7490] text-white",
+  field_verifier: "bg-[#0c4a6e] text-white",
+  ai_auto: "bg-amber-100 text-[#92400e]",
+};
+
 export function FieldWorkOrderDock({
   role,
   cityConfig,
@@ -92,6 +117,7 @@ export function FieldWorkOrderDock({
   onReviewAction,
   onRetriage,
   onFocusZone,
+  onDraftAdvisory,
   onCreateAdvisory,
 }: FieldWorkOrderDockProps) {
   const { lang, t } = useI18n();
@@ -102,12 +128,18 @@ export function FieldWorkOrderDock({
   const [rescueTeamName, setRescueTeamName] = useState(
     "Municipal Emergency Rescue Squad 1"
   );
+  const [verifierUnitName, setVerifierUnitName] = useState(
+    "Field Verification Team #1"
+  );
   const [advisoryZoneId, setAdvisoryZoneId] = useState<string>("");
   const [advisoryPoiId, setAdvisoryPoiId] = useState<string | null>(null);
   const [advisorySeverity, setAdvisorySeverity] =
     useState<AdvisorySeverity>("warning");
-  const [advisoryTitle, setAdvisoryTitle] = useState("");
-  const [advisoryMessage, setAdvisoryMessage] = useState("");
+  const [titleEn, setTitleEn] = useState("");
+  const [titleZh, setTitleZh] = useState("");
+  const [messageEn, setMessageEn] = useState("");
+  const [messageZh, setMessageZh] = useState("");
+  const [draftingAdvisory, setDraftingAdvisory] = useState(false);
   const [sendingAdvisory, setSendingAdvisory] = useState(false);
 
   // Verifier AI pre-screening buckets
@@ -124,7 +156,7 @@ export function FieldWorkOrderDock({
     const closed = pois.filter(
       (p) => p.status === "resolved" || p.status === "rejected"
     );
-    return { flagged, pendingScreened, active, closed, all: pois };
+    return { flagged, pendingScreened, active, closed };
   }, [pois]);
 
   const verifierVisiblePois = useMemo(() => {
@@ -138,7 +170,7 @@ export function FieldWorkOrderDock({
       case "closed":
         return verifierBuckets.closed;
       default:
-        return verifierBuckets.all;
+        return [];
     }
   }, [verifierTab, verifierBuckets]);
 
@@ -171,27 +203,63 @@ export function FieldWorkOrderDock({
     setAdvisoryZoneId(zoneId || "");
     setAdvisoryPoiId(poiId);
     setAdvisorySeverity("warning");
-    setAdvisoryTitle(`${t.fieldDock.prefillTemplateTitle} ${subjectLabel}`);
-    setAdvisoryMessage(t.fieldDock.prefillTemplateBody);
+    setTitleEn(`${t.fieldDock.prefillTemplateTitle} ${subjectLabel}`);
+    setTitleZh(`${t.fieldDock.prefillTemplateTitleZh} ${subjectLabel}`);
+    setMessageEn(t.fieldDock.prefillTemplateBody);
+    setMessageZh(t.fieldDock.prefillTemplateBodyZh);
     setRescueTab("advisories");
     setExpanded(true);
   };
 
-  const handleSubmitAdvisory = async (e: React.FormEvent) => {
+  const handleAiDraft = async (sourceRole: AdvisorySourceRole) => {
+    setDraftingAdvisory(true);
+    try {
+      const draft = await onDraftAdvisory({
+        zone_id: advisoryZoneId || null,
+        severity: advisorySeverity,
+        source_role: sourceRole,
+        audience: "citizens_and_field",
+      });
+      setTitleEn(draft.title_en);
+      setTitleZh(draft.title_zh);
+      setMessageEn(draft.message_en);
+      setMessageZh(draft.message_zh);
+    } finally {
+      setDraftingAdvisory(false);
+    }
+  };
+
+  const handleSubmitAdvisory = async (
+    e: React.FormEvent,
+    sourceRole: AdvisorySourceRole
+  ) => {
     e.preventDefault();
-    if (!advisoryTitle.trim() || !advisoryMessage.trim()) return;
+    const activeTitle = (lang === "zh" ? titleZh || titleEn : titleEn || titleZh).trim();
+    const activeMsg = (
+      lang === "zh" ? messageZh || messageEn : messageEn || messageZh
+    ).trim();
+    if (!activeTitle || !activeMsg) return;
     setSendingAdvisory(true);
     try {
       await onCreateAdvisory({
         zone_id: advisoryZoneId || null,
         poi_id: advisoryPoiId,
         severity: advisorySeverity,
-        title: advisoryTitle.trim(),
-        message: advisoryMessage.trim(),
-        issued_by_unit: rescueTeamName.trim() || "Emergency Rescue Unit",
+        title_en: (titleEn || titleZh).trim(),
+        title_zh: (titleZh || titleEn).trim(),
+        message_en: (messageEn || messageZh).trim(),
+        message_zh: (messageZh || messageEn).trim(),
+        source_role: sourceRole,
+        audience: "citizens_and_field",
+        issued_by_unit:
+          sourceRole === "field_verifier"
+            ? verifierUnitName.trim() || "Field Verifier"
+            : rescueTeamName.trim() || "Emergency Rescue Unit",
       });
-      setAdvisoryTitle("");
-      setAdvisoryMessage("");
+      setTitleEn("");
+      setTitleZh("");
+      setMessageEn("");
+      setMessageZh("");
       setAdvisoryPoiId(null);
     } finally {
       setSendingAdvisory(false);
@@ -249,6 +317,12 @@ export function FieldWorkOrderDock({
                     "closed",
                     t.fieldDock.aiTabs.closed,
                     verifierBuckets.closed.length,
+                    false,
+                  ],
+                  [
+                    "broadcast",
+                    t.fieldDock.verifierBroadcastTab,
+                    advisories.length,
                     false,
                   ],
                 ] as const
@@ -364,7 +438,7 @@ export function FieldWorkOrderDock({
       {expanded && (
         <div className="hud-scroll flex-1 overflow-y-auto p-3 md:px-4">
           {/* ===================== FIELD VERIFIER WORKSPACE ===================== */}
-          {isVerifier && (
+          {isVerifier && verifierTab !== "broadcast" && (
             <>
               {verifierVisiblePois.length === 0 ? (
                 <div className="flex h-full items-center justify-center rounded-xl bg-white p-6 text-xs text-slate-600 shadow-xs">
@@ -689,155 +763,220 @@ export function FieldWorkOrderDock({
             </div>
           )}
 
-          {!isVerifier && rescueTab === "advisories" && (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-              <form
-                onSubmit={handleSubmitAdvisory}
-                className="rounded-xl bg-white p-3.5 shadow-xs lg:col-span-6"
-              >
-                <div className="flex items-center gap-2 text-xs font-bold text-[#0c4a6e]">
-                  <Megaphone className="h-4 w-4" />
-                  <span>{t.fieldDock.advisoryFormTitle}</span>
-                </div>
-
-                <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700">
-                      {t.fieldDock.targetZoneLabel}
-                    </label>
-                    <select
-                      value={advisoryZoneId}
-                      onChange={(e) => setAdvisoryZoneId(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-base text-slate-900 md:text-xs"
-                    >
-                      <option value="">{t.fieldDock.citywideOption}</option>
-                      {cityConfig.risk_zones.features.map((f) => {
-                        const zId = String(f.properties?.zone_id || "");
-                        const zName =
-                          lang === "zh"
-                            ? String(
-                                f.properties?.name_zh || f.properties?.name_en
-                              )
-                            : String(
-                                f.properties?.name_en || f.properties?.name_zh
-                              );
-                        return (
-                          <option key={zId} value={zId}>
-                            {zName}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700">
-                      {t.fieldDock.advisoryUnitLabel}
-                    </label>
-                    <input
-                      type="text"
-                      value={rescueTeamName}
-                      onChange={(e) => setRescueTeamName(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-base text-slate-900 md:text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div className="mt-2">
-                  <span className="block text-[11px] font-semibold text-slate-700">
-                    {t.fieldDock.severityLabel}
-                  </span>
-                  <div className="mt-1 flex flex-wrap gap-1.5">
-                    {(["detour", "warning", "evacuate"] as const).map((sev) => (
-                      <button
-                        key={sev}
-                        type="button"
-                        onClick={() => setAdvisorySeverity(sev)}
-                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                          advisorySeverity === sev
-                            ? "bg-[#0c4a6e] text-white"
-                            : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                        }`}
-                      >
-                        {t.fieldDock.severities[sev]}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <input
-                    type="text"
-                    required
-                    value={advisoryTitle}
-                    onChange={(e) => setAdvisoryTitle(e.target.value)}
-                    placeholder={t.fieldDock.advisoryTitlePlaceholder}
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
-                  />
-                  <input
-                    type="text"
-                    required
-                    value={advisoryMessage}
-                    onChange={(e) => setAdvisoryMessage(e.target.value)}
-                    placeholder={t.fieldDock.advisoryMessagePlaceholder}
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
-                  />
-                </div>
-
-                <div className="mt-2.5 flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={sendingAdvisory}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0e7490] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0c4a6e] disabled:opacity-60"
-                  >
-                    <Radio className="h-3.5 w-3.5" />
-                    <span>
-                      {sendingAdvisory
-                        ? t.fieldDock.broadcasting
-                        : t.fieldDock.broadcastBtn}
-                    </span>
-                  </button>
-                </div>
-              </form>
-
-              <div className="space-y-2 lg:col-span-6">
-                <div className="text-xs font-bold text-slate-700">
-                  {t.fieldDock.recentAdvisories} ({advisories.length})
-                </div>
-                {advisories.map((adv) => (
-                  <div
-                    key={adv.id}
-                    className="rounded-xl bg-white p-3 shadow-xs"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span
-                        className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
-                          SEVERITY_BADGE_CLS[adv.severity] ||
-                          "bg-sky-100 text-[#0c4a6e]"
-                        }`}
-                      >
-                        {t.fieldDock.severities[adv.severity] || adv.severity}
-                      </span>
-                      <span className="text-[11px] text-slate-600">
-                        {adv.zone_id
-                          ? lang === "zh"
-                            ? adv.zone_name_zh
-                            : adv.zone_name_en
-                          : t.fieldDock.citywideOption}{" "}
-                        · {adv.issued_by_unit}
+          {((!isVerifier && rescueTab === "advisories") ||
+            (isVerifier && verifierTab === "broadcast")) && (() => {
+            const activeSource: AdvisorySourceRole = isVerifier
+              ? "field_verifier"
+              : "rescue_unit";
+            const activeTitleVal = lang === "zh" ? titleZh : titleEn;
+            const activeMsgVal = lang === "zh" ? messageZh : messageEn;
+            const teamValue = isVerifier ? verifierUnitName : rescueTeamName;
+            return (
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                <form
+                  onSubmit={(e) => handleSubmitAdvisory(e, activeSource)}
+                  className="rounded-xl bg-white p-3.5 shadow-xs lg:col-span-6"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-[#0c4a6e]">
+                      <Megaphone className="h-4 w-4" />
+                      <span>
+                        {isVerifier
+                          ? t.fieldDock.verifierBroadcastTitle
+                          : t.fieldDock.advisoryFormTitle}
                       </span>
                     </div>
-                    <h4 className="mt-1.5 text-xs font-bold text-slate-900">
-                      {adv.title}
-                    </h4>
-                    <p className="mt-0.5 text-xs text-slate-600">
-                      {adv.message}
-                    </p>
+                    <button
+                      type="button"
+                      disabled={draftingAdvisory}
+                      onClick={() => handleAiDraft(activeSource)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-[#92400e] hover:bg-amber-200 disabled:opacity-60"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      <span>
+                        {draftingAdvisory
+                          ? t.govAnnouncements.drafting
+                          : t.fieldDock.aiDraftShort}
+                      </span>
+                    </button>
                   </div>
-                ))}
+
+                  <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700">
+                        {t.fieldDock.targetZoneLabel}
+                      </label>
+                      <select
+                        value={advisoryZoneId}
+                        onChange={(e) => setAdvisoryZoneId(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-base text-slate-900 md:text-xs"
+                      >
+                        <option value="">{t.fieldDock.citywideOption}</option>
+                        {cityConfig.risk_zones.features.map((f) => {
+                          const zId = String(f.properties?.zone_id || "");
+                          const zName =
+                            lang === "zh"
+                              ? String(
+                                  f.properties?.name_zh || f.properties?.name_en
+                                )
+                              : String(
+                                  f.properties?.name_en || f.properties?.name_zh
+                                );
+                          return (
+                            <option key={zId} value={zId}>
+                              {zName}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700">
+                        {t.fieldDock.advisoryUnitLabel}
+                      </label>
+                      <input
+                        type="text"
+                        value={teamValue}
+                        onChange={(e) =>
+                          isVerifier
+                            ? setVerifierUnitName(e.target.value)
+                            : setRescueTeamName(e.target.value)
+                        }
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-base text-slate-900 md:text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="mt-2">
+                    <span className="block text-[11px] font-semibold text-slate-700">
+                      {t.fieldDock.severityLabel}
+                    </span>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {(["detour", "warning", "evacuate"] as const).map((sev) => (
+                        <button
+                          key={sev}
+                          type="button"
+                          onClick={() => setAdvisorySeverity(sev)}
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                            advisorySeverity === sev
+                              ? "bg-[#0c4a6e] text-white"
+                              : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                          }`}
+                        >
+                          {t.fieldDock.severities[sev]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input
+                      type="text"
+                      required
+                      value={activeTitleVal}
+                      onChange={(e) =>
+                        lang === "zh"
+                          ? setTitleZh(e.target.value)
+                          : setTitleEn(e.target.value)
+                      }
+                      placeholder={t.fieldDock.advisoryTitlePlaceholder}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
+                    />
+                    <input
+                      type="text"
+                      required
+                      value={activeMsgVal}
+                      onChange={(e) =>
+                        lang === "zh"
+                          ? setMessageZh(e.target.value)
+                          : setMessageEn(e.target.value)
+                      }
+                      placeholder={t.fieldDock.advisoryMessagePlaceholder}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
+                    />
+                  </div>
+
+                  <div className="mt-2.5 flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={sendingAdvisory}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#0e7490] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0c4a6e] disabled:opacity-60"
+                    >
+                      <Radio className="h-3.5 w-3.5" />
+                      <span>
+                        {sendingAdvisory
+                          ? t.fieldDock.broadcasting
+                          : t.fieldDock.broadcastBtn}
+                      </span>
+                    </button>
+                  </div>
+                </form>
+
+                <div className="space-y-2 lg:col-span-6">
+                  <div className="text-xs font-bold text-slate-700">
+                    {t.fieldDock.recentAdvisories} ({advisories.length})
+                  </div>
+                  {advisories.map((adv) => {
+                    const dispTitle =
+                      lang === "zh"
+                        ? adv.title_zh || adv.title
+                        : adv.title_en || adv.title;
+                    const dispMsg =
+                      lang === "zh"
+                        ? adv.message_zh || adv.message
+                        : adv.message_en || adv.message;
+                    const srcLabel =
+                      t.advisorySources[
+                        adv.source_role as keyof typeof t.advisorySources
+                      ] || adv.issued_by_unit;
+                    return (
+                      <div
+                        key={adv.id}
+                        className="rounded-xl bg-white p-3 shadow-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                                SOURCE_BADGE_CLS[adv.source_role] ||
+                                "bg-[#0c4a6e] text-white"
+                              }`}
+                            >
+                              {srcLabel}
+                            </span>
+                            <span
+                              className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                                SEVERITY_BADGE_CLS[adv.severity] ||
+                                "bg-sky-100 text-[#0c4a6e]"
+                              }`}
+                            >
+                              {t.fieldDock.severities[adv.severity] ||
+                                adv.severity}
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-slate-600">
+                            {adv.zone_id
+                              ? lang === "zh"
+                                ? adv.zone_name_zh
+                                : adv.zone_name_en
+                              : t.fieldDock.citywideOption}{" "}
+                            · {adv.issued_by_unit}
+                          </span>
+                        </div>
+                        <h4 className="mt-1.5 text-xs font-bold text-slate-900">
+                          {dispTitle}
+                        </h4>
+                        <p className="mt-0.5 text-xs text-slate-600">
+                          {dispMsg}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
       )}
     </section>

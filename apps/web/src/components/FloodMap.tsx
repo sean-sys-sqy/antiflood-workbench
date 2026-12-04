@@ -19,6 +19,7 @@ interface FloodMapProps {
   resetViewSignal?: number;
   pickingMode: boolean;
   pickedCoords: { lat: number; lng: number } | null;
+  userLocation?: { lat: number; lng: number } | null;
   onPickCoords: (coords: { lat: number; lng: number }) => void;
 }
 
@@ -207,6 +208,7 @@ export function FloodMap({
   resetViewSignal = 0,
   pickingMode,
   pickedCoords,
+  userLocation = null,
   onPickCoords,
 }: FloodMapProps) {
   const { lang } = useI18n();
@@ -222,6 +224,8 @@ export function FloodMap({
   selectedPoiIdRef.current = selectedPoiId;
   const pickedCoordsRef = useRef(pickedCoords);
   pickedCoordsRef.current = pickedCoords;
+  const userLocationRef = useRef(userLocation);
+  userLocationRef.current = userLocation;
   const onSelectPoiRef = useRef(onSelectPoi);
   onSelectPoiRef.current = onSelectPoi;
   const pickingModeRef = useRef(pickingMode);
@@ -245,6 +249,8 @@ export function FloodMap({
       const { risk_zones } = cityConfig;
 
       const layersToRemove = [
+        "user-location-circle",
+        "user-location-halo",
         "pick-point-circle",
         "pick-point-halo",
         "pois-circle",
@@ -257,6 +263,7 @@ export function FloodMap({
         if (map.getLayer(layerId)) map.removeLayer(layerId);
       }
       const sourcesToRemove = [
+        "user-location-source",
         "pick-point-source",
         "pois-source",
         "risk-grid-points",
@@ -281,6 +288,10 @@ export function FloodMap({
       map.addSource("pick-point-source", {
         type: "geojson",
         data: buildPickGeoJson(pickedCoordsRef.current),
+      });
+      map.addSource("user-location-source", {
+        type: "geojson",
+        data: buildPickGeoJson(userLocationRef.current),
       });
 
       const vis = showRiskRef.current ? "visible" : "none";
@@ -435,6 +446,29 @@ export function FloodMap({
           "circle-radius": 8,
           "circle-color": "#0284c7",
           "circle-stroke-width": 2.5,
+          "circle-stroke-color": "#ffffff",
+        },
+      });
+
+      map.addLayer({
+        id: "user-location-halo",
+        type: "circle",
+        source: "user-location-source",
+        paint: {
+          "circle-radius": 18,
+          "circle-color": "#0369a1",
+          "circle-opacity": 0.25,
+        },
+      });
+
+      map.addLayer({
+        id: "user-location-circle",
+        type: "circle",
+        source: "user-location-source",
+        paint: {
+          "circle-radius": 7.5,
+          "circle-color": "#0369a1",
+          "circle-stroke-width": 3,
           "circle-stroke-color": "#ffffff",
         },
       });
@@ -678,6 +712,15 @@ export function FloodMap({
       src.setData(buildPickGeoJson(pickedCoords));
     }
   }, [pickedCoords]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    const src = map.getSource("user-location-source") as maplibregl.GeoJSONSource | undefined;
+    if (src) {
+      src.setData(buildPickGeoJson(userLocation));
+    }
+  }, [userLocation]);
 
   useEffect(() => {
     const map = mapRef.current;

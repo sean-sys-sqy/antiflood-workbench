@@ -115,7 +115,13 @@ class ResidentAdvisory(Base):
     poi_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     severity: Mapped[str] = mapped_column(String(32), default="warning")
     title: Mapped[str] = mapped_column(String(200))
+    title_en: Mapped[str] = mapped_column(String(200), default="")
+    title_zh: Mapped[str] = mapped_column(String(200), default="")
     message: Mapped[str] = mapped_column(Text, default="")
+    message_en: Mapped[str] = mapped_column(Text, default="")
+    message_zh: Mapped[str] = mapped_column(Text, default="")
+    source_role: Mapped[str] = mapped_column(String(32), default="rescue_unit")
+    audience: Mapped[str] = mapped_column(String(32), default="citizens_and_field")
     issued_by_unit: Mapped[str] = mapped_column(String(120), default="Emergency Rescue Unit")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

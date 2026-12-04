@@ -10,6 +10,8 @@ from pydantic import BaseModel, Field
 POIStatus = Literal["pending_review", "verified", "responding", "resolved", "rejected"]
 CorroborationAction = Literal["confirm", "receded"]
 AdvisorySeverity = Literal["detour", "warning", "evacuate"]
+AdvisorySourceRole = Literal["governance", "rescue_unit", "field_verifier", "ai_auto"]
+AdvisoryAudience = Literal["all", "citizens", "field", "citizens_and_field"]
 
 
 class AIVerificationRead(BaseModel):
@@ -71,6 +73,7 @@ class ReviewRequest(BaseModel):
     actor_name: str = "Duty Moderator"
     assigned_unit: str | None = None
     note: str = ""
+    auto_broadcast: bool = True
 
 
 class AuditLogRead(BaseModel):
@@ -116,8 +119,14 @@ class ResidentAdvisoryCreate(BaseModel):
     zone_id: str | None = None
     poi_id: str | None = None
     severity: AdvisorySeverity = "warning"
-    title: str = Field(..., min_length=2, max_length=200)
-    message: str = Field(..., min_length=2, max_length=2000)
+    title: str = Field(default="", max_length=200)
+    message: str = Field(default="", max_length=2000)
+    title_en: str = Field(default="", max_length=200)
+    title_zh: str = Field(default="", max_length=200)
+    message_en: str = Field(default="", max_length=2000)
+    message_zh: str = Field(default="", max_length=2000)
+    source_role: AdvisorySourceRole = "rescue_unit"
+    audience: AdvisoryAudience = "citizens_and_field"
     issued_by_unit: str = Field(default="Emergency Rescue Unit", max_length=120)
 
 
@@ -130,6 +139,30 @@ class ResidentAdvisoryRead(BaseModel):
     poi_id: str | None = None
     severity: str
     title: str
+    title_en: str
+    title_zh: str
     message: str
+    message_en: str
+    message_zh: str
+    source_role: str
+    audience: str
     issued_by_unit: str
     created_at: datetime
+
+
+class AdvisoryDraftRequest(BaseModel):
+    zone_id: str | None = None
+    severity: AdvisorySeverity = "warning"
+    source_role: AdvisorySourceRole = "governance"
+    audience: AdvisoryAudience = "all"
+
+
+class AdvisoryDraftResponse(BaseModel):
+    title_en: str
+    title_zh: str
+    message_en: str
+    message_zh: str
+    severity: AdvisorySeverity
+    provider: str
+    model: str
+    fallback_reason: str | None = None

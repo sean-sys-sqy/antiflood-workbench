@@ -20,6 +20,8 @@ from app.schemas import (
     AISettingsUpdate,
     AITestResponse,
     AIVerificationRead,
+    AdvisoryDraftRequest,
+    AdvisoryDraftResponse,
     AuditLogRead,
     CorroborateRequest,
     HazardPOIRead,
@@ -27,7 +29,12 @@ from app.schemas import (
     ResidentAdvisoryRead,
     ReviewRequest,
 )
-from app.services.ai_gateway import run_ai_triage, test_ai_connection
+from app.services.ai_gateway import (
+    build_auto_verification_advisory,
+    draft_advisory_with_ai,
+    run_ai_triage,
+    test_ai_connection,
+)
 from app.services.forensics import analyze_image_bytes
 from app.services.seeder import seed_city_demo_data
 from app.services.weather import fetch_live_weather
@@ -466,6 +473,52 @@ def review_poi(
             note=body.note.strip() or f"Transitioned status {prev_status} -> {body.status}.",
         )
     )
+
+    if prev_status == "pending_review" and body.status == "verified" and body.auto_broadcast:
+        depth_cm = (
+            poi.verification.estimated_depth_cm
+            if poi.verification
+            else poi.reported_depth_cm
+        )
+        verifier_label = body.actor_name.strip() or "Field Verifier"
+        auto_adv = build_auto_verification_advisory(
+            poi_title=poi.title,
+            zone_name_en=poi.risk_zone_name_en,
+            zone_name_zh=poi.risk_zone_name_zh,
+            depth_cm=depth_cm,
+            verifier_name=verifier_label,
+        )
+        db.add(
+            ResidentAdvisory(
+                city_id=poi.city_id,
+                zone_id=poi.risk_zone_id,
+                zone_name_en=poi.risk_zone_name_en,
+                zone_name_zh=poi.risk_zone_name_zh,
+                poi_id=poi.id,
+                severity=auto_adv["severity"],
+                title=auto_adv["title_en"],
+                title_en=auto_adv["title_en"],
+                title_zh=auto_adv["title_zh"],
+                message=auto_adv["message_en"],
+                message_en=auto_adv["message_en"],
+                message_zh=auto_adv["message_zh"],
+                source_role="ai_auto",
+                audience="citizens_and_field",
+                issued_by_unit=f"AI Auto-Alert ({verifier_label})",
+            )
+        )
+        db.add(
+            AuditLog(
+                poi_id=poi.id,
+                actor_role="ai_auto",
+                actor_name="AI Broadcast Engine",
+                action="ai_auto_broadcast",
+                from_status=prev_status,
+                to_status="verified",
+                note=f"Auto-broadcast regional safety alert for citizens & field teams: {auto_adv['title_en']}",
+            )
+        )
+
     db.commit()
     db.refresh(poi)
     return _serialize_poi(poi)
@@ -580,6 +633,32 @@ def list_audit_logs(limit: int = Query(default=50, ge=1, le=200), db: Session = 
     ]
 
 
+def _serialize_advisory(item: ResidentAdvisory) -> ResidentAdvisoryRead:
+    t_en = (item.title_en or item.title or "").strip()
+    t_zh = (item.title_zh or item.title or t_en).strip()
+    m_en = (item.message_en or item.message or "").strip()
+    m_zh = (item.message_zh or item.message or m_en).strip()
+    return ResidentAdvisoryRead(
+        id=item.id,
+        city_id=item.city_id,
+        zone_id=item.zone_id,
+        zone_name_en=item.zone_name_en,
+        zone_name_zh=item.zone_name_zh,
+        poi_id=item.poi_id,
+        severity=item.severity,
+        title=item.title or t_en,
+        title_en=t_en,
+        title_zh=t_zh,
+        message=item.message or m_en,
+        message_en=m_en,
+        message_zh=m_zh,
+        source_role=item.source_role or "rescue_unit",
+        audience=item.audience or "citizens_and_field",
+        issued_by_unit=item.issued_by_unit,
+        created_at=item.created_at,
+    )
+
+
 @app.get("/api/advisories", response_model=list[ResidentAdvisoryRead])
 def list_advisories(
     limit: int = Query(default=25, ge=1, le=100),
@@ -593,22 +672,58 @@ def list_advisories(
         .limit(limit)
         .all()
     )
-    return [
-        ResidentAdvisoryRead(
-            id=item.id,
-            city_id=item.city_id,
-            zone_id=item.zone_id,
-            zone_name_en=item.zone_name_en,
-            zone_name_zh=item.zone_name_zh,
-            poi_id=item.poi_id,
-            severity=item.severity,
-            title=item.title,
-            message=item.message,
-            issued_by_unit=item.issued_by_unit,
-            created_at=item.created_at,
-        )
-        for item in items
+    return [_serialize_advisory(item) for item in items]
+
+
+@app.post("/api/advisories/draft", response_model=AdvisoryDraftResponse)
+async def draft_advisory(
+    body: AdvisoryDraftRequest,
+    db: Session = Depends(get_db),
+):
+    city = get_city_profile()
+    matched_zone = None
+    if body.zone_id:
+        for z in city.risk_zones:
+            if z.zone_id == body.zone_id:
+                matched_zone = z
+                break
+
+    poi_query = db.query(HazardPOI).filter(HazardPOI.city_id == city.id)
+    all_pois = poi_query.all()
+    scoped_pois = (
+        [p for p in all_pois if p.risk_zone_id == matched_zone.zone_id]
+        if matched_zone
+        else all_pois
+    )
+    active_pois = [p for p in scoped_pois if p.status in ("verified", "responding")]
+    pending_pois = [p for p in scoped_pois if p.status == "pending_review"]
+    max_depth = max(
+        [
+            (p.verification.estimated_depth_cm if p.verification else p.reported_depth_cm)
+            for p in active_pois
+        ],
+        default=0,
+    )
+    top_titles = [
+        p.title
+        for p in sorted(active_pois, key=lambda x: x.priority_score, reverse=True)[:3]
     ]
+    weather = await fetch_live_weather(city)
+    result = await draft_advisory_with_ai(
+        city_name_en=city.config.get("name", {}).get("en", city.id),
+        city_name_zh=city.config.get("name", {}).get("zh", city.id),
+        zone_name_en=matched_zone.name_en if matched_zone else None,
+        zone_name_zh=matched_zone.name_zh if matched_zone else None,
+        severity=body.severity,
+        source_role=body.source_role,
+        active_count=len(active_pois),
+        pending_count=len(pending_pois),
+        max_depth_cm=max_depth,
+        precip_mm_h=float(weather.get("current_precipitation_mm", 0.0) or 0.0),
+        peak_12h_mm=float(weather.get("peak_next_12h_mm", 0.0) or 0.0),
+        top_titles=top_titles,
+    )
+    return AdvisoryDraftResponse(**result)
 
 
 @app.post("/api/advisories", response_model=ResidentAdvisoryRead, status_code=201)
@@ -621,6 +736,16 @@ def create_advisory(body: ResidentAdvisoryCreate, db: Session = Depends(get_db))
                 matched_zone = z
                 break
 
+    t_en = (body.title_en or body.title or body.title_zh).strip()
+    t_zh = (body.title_zh or body.title or body.title_en).strip()
+    m_en = (body.message_en or body.message or body.message_zh).strip()
+    m_zh = (body.message_zh or body.message or body.message_en).strip()
+    if not t_en or not m_en:
+        raise HTTPException(
+            status_code=422,
+            detail="Advisory title and message must be provided in at least one language.",
+        )
+
     item = ResidentAdvisory(
         city_id=city.id,
         zone_id=matched_zone.zone_id if matched_zone else body.zone_id,
@@ -628,37 +753,31 @@ def create_advisory(body: ResidentAdvisoryCreate, db: Session = Depends(get_db))
         zone_name_zh=matched_zone.name_zh if matched_zone else None,
         poi_id=body.poi_id,
         severity=body.severity,
-        title=body.title.strip(),
-        message=body.message.strip(),
+        title=t_en[:200],
+        title_en=t_en[:200],
+        title_zh=t_zh[:200],
+        message=m_en,
+        message_en=m_en,
+        message_zh=m_zh,
+        source_role=body.source_role,
+        audience=body.audience,
         issued_by_unit=body.issued_by_unit.strip() or "Emergency Rescue Unit",
     )
     db.add(item)
     db.add(
         AuditLog(
             poi_id=body.poi_id,
-            actor_role="rescue_unit",
+            actor_role=body.source_role,
             actor_name=item.issued_by_unit,
             action="resident_advisory",
             from_status=None,
             to_status=body.severity,
-            note=f"[{body.severity}] {item.title}",
+            note=f"[{body.source_role}/{body.severity}] {item.title_en}",
         )
     )
     db.commit()
     db.refresh(item)
-    return ResidentAdvisoryRead(
-        id=item.id,
-        city_id=item.city_id,
-        zone_id=item.zone_id,
-        zone_name_en=item.zone_name_en,
-        zone_name_zh=item.zone_name_zh,
-        poi_id=item.poi_id,
-        severity=item.severity,
-        title=item.title,
-        message=item.message,
-        issued_by_unit=item.issued_by_unit,
-        created_at=item.created_at,
-    )
+    return _serialize_advisory(item)
 
 
 @app.get("/api/settings/ai", response_model=AISettingsRead)

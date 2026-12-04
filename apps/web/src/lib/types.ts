@@ -205,6 +205,16 @@ export interface AITestResult {
 }
 
 export type AdvisorySeverity = "detour" | "warning" | "evacuate";
+export type AdvisorySourceRole =
+  | "governance"
+  | "rescue_unit"
+  | "field_verifier"
+  | "ai_auto";
+export type AdvisoryAudience =
+  | "all"
+  | "citizens"
+  | "field"
+  | "citizens_and_field";
 
 export interface ResidentAdvisory {
   id: string;
@@ -215,7 +225,24 @@ export interface ResidentAdvisory {
   poi_id: string | null;
   severity: AdvisorySeverity;
   title: string;
+  title_en: string;
+  title_zh: string;
   message: string;
+  message_en: string;
+  message_zh: string;
+  source_role: AdvisorySourceRole;
+  audience: AdvisoryAudience;
   issued_by_unit: string;
   created_at: string;
+}
+
+export interface AdvisoryDraftResponse {
+  title_en: string;
+  title_zh: string;
+  message_en: string;
+  message_zh: string;
+  severity: AdvisorySeverity;
+  provider: string;
+  model: string;
+  fallback_reason: string | null;
 }

@@ -99,6 +99,47 @@ def seed_city_demo_data(db: Session, city: CityProfile, force_reset: bool = Fals
             key=lambda z: z.priority_boost,
             reverse=True,
         )[0]
+        city_en = city.config.get("name", {}).get("en", city.id)
+        city_zh = city.config.get("name", {}).get("zh", city_en)
+        gov_title_en = f"[{city_en}] Municipal Flood Readiness & Basin Watch"
+        gov_title_zh = f"【{city_zh}】城市防涝指挥部强降雨与低洼片区值守通告"
+        gov_msg_en = (
+            f"Priority monitoring is active across {target_zone.name_en} and adjacent low-lying basins. "
+            "Field verifiers and drainage crews are deployed; citizens please report curb ponding and avoid flooded underpasses."
+        )
+        gov_msg_zh = (
+            f"{target_zone.name_zh}及周边易涝低洼片区已启动重点值守。一线核验员与市政排涝队伍正在协同排查，"
+            "请市民注意出行安全、远离积水涵洞并随时上报新发现的积水点。"
+        )
+        db.add(
+            ResidentAdvisory(
+                city_id=city.id,
+                zone_id=target_zone.zone_id,
+                zone_name_en=target_zone.name_en,
+                zone_name_zh=target_zone.name_zh,
+                severity="warning",
+                title=gov_title_en,
+                title_en=gov_title_en,
+                title_zh=gov_title_zh,
+                message=gov_msg_en,
+                message_en=gov_msg_en,
+                message_zh=gov_msg_zh,
+                source_role="governance",
+                audience="all",
+                issued_by_unit="Flood Command Center",
+            )
+        )
+
+        rescue_title_en = f"Low-Clearance Detour: {target_zone.name_en}"
+        rescue_title_zh = f"低底盘绕行与地库挪车提示：{target_zone.name_zh}"
+        rescue_msg_en = (
+            f"Drainage crews are monitoring ponding in {target_zone.name_en}. "
+            "Avoid underpasses and move parked vehicles from basement ramps."
+        )
+        rescue_msg_zh = (
+            f"救援排涝力量正在{target_zone.name_zh}持续抽排作业。请车辆避开下穿通道，"
+            "低洼地库车主注意提前挪车。"
+        )
         db.add(
             ResidentAdvisory(
                 city_id=city.id,
@@ -106,11 +147,14 @@ def seed_city_demo_data(db: Session, city: CityProfile, force_reset: bool = Fals
                 zone_name_en=target_zone.name_en,
                 zone_name_zh=target_zone.name_zh,
                 severity="detour",
-                title=f"Low-Clearance Detour: {target_zone.name_en}",
-                message=(
-                    f"Drainage crews are monitoring ponding in {target_zone.name_en}. "
-                    "Avoid underpasses and move parked vehicles from basement ramps."
-                ),
+                title=rescue_title_en,
+                title_en=rescue_title_en,
+                title_zh=rescue_title_zh,
+                message=rescue_msg_en,
+                message_en=rescue_msg_en,
+                message_zh=rescue_msg_zh,
+                source_role="rescue_unit",
+                audience="citizens_and_field",
                 issued_by_unit="Emergency Rescue Unit",
             )
         )

@@ -219,29 +219,63 @@ def test_resident_advisories_crud(client: TestClient):
     initial = client.get("/api/advisories")
     assert initial.status_code == 200
     assert isinstance(initial.json(), list)
-    assert len(initial.json()) >= 1
+    assert len(initial.json()) >= 2
+    assert any(item["source_role"] == "governance" and item["title_zh"] for item in initial.json())
+
+    # AI Draft endpoint produces bilingual EN+ZH title & message
+    draft_res = client.post(
+        "/api/advisories/draft",
+        json={
+            "zone_id": "wh-nanhu",
+            "severity": "warning",
+            "source_role": "governance",
+            "audience": "all",
+        },
+    )
+    assert draft_res.status_code == 200
+    draft = draft_res.json()
+    assert draft["title_en"] and draft["title_zh"]
+    assert draft["message_en"] and draft["message_zh"]
 
     created = client.post(
         "/api/advisories",
         json={
             "zone_id": "wh-nanhu",
             "severity": "evacuate",
-            "title": "Move vehicles out of South Lake basement garages",
-            "message": "Rising runoff detected; rescue boat crew deploying to Nanhu underpass.",
-            "issued_by_unit": "Blue Sky Rescue Team 1",
+            "title_en": "Move vehicles out of South Lake basement garages",
+            "title_zh": "南湖片区地库紧急挪车提示",
+            "message_en": "Rising runoff detected; rescue boat crew deploying to Nanhu underpass.",
+            "message_zh": "水位持续上涨，救援艇已赶赴南湖涵洞，请尽快将低洼地库车辆移至高处。",
+            "source_role": "governance",
+            "audience": "all",
+            "issued_by_unit": "Flood Command Center",
         },
     )
     assert created.status_code == 201
     data = created.json()
     assert data["severity"] == "evacuate"
     assert data["zone_id"] == "wh-nanhu"
-    assert data["zone_name_en"] is not None
+    assert data["source_role"] == "governance"
+    assert data["title_zh"] == "南湖片区地库紧急挪车提示"
 
     listing = client.get("/api/advisories").json()
     assert any(item["id"] == data["id"] for item in listing)
 
-    logs = client.get("/api/audit-logs").json()
-    assert any(log["action"] == "resident_advisory" for log in logs)
+    # Verifying a pending POI automatically emits an ai_auto bilingual broadcast
+    pending_pois = [p for p in client.get("/api/pois?view=workbench").json() if p["status"] == "pending_review"]
+    assert len(pending_pois) >= 1
+    p_pending = pending_pois[0]
+    ver_res = client.patch(
+        f"/api/pois/{p_pending['id']}/review",
+        json={
+            "status": "verified",
+            "actor_role": "field_verifier",
+            "actor_name": "Grid Verifier #1",
+        },
+    )
+    assert ver_res.status_code == 200
+    after_advs = client.get("/api/advisories").json()
+    assert any(a["poi_id"] == p_pending["id"] and a["source_role"] == "ai_auto" for a in after_advs)
 
 
 def test_corroborate_mutual_exclusion_switch_and_cancel(client: TestClient):

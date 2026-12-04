@@ -1,5 +1,8 @@
 import type {
+  AdvisoryAudience,
+  AdvisoryDraftResponse,
   AdvisorySeverity,
+  AdvisorySourceRole,
   AISettings,
   AITestResult,
   AuditLogItem,
@@ -92,6 +95,7 @@ export const api = {
       actor_name: string;
       assigned_unit?: string;
       note?: string;
+      auto_broadcast?: boolean;
     }
   ) =>
     apiFetch<HazardPOI>(`/api/pois/${poiId}/review`, {
@@ -105,12 +109,29 @@ export const api = {
     }),
   listAuditLogs: () => apiFetch<AuditLogItem[]>("/api/audit-logs?limit=60"),
   listAdvisories: () => apiFetch<ResidentAdvisory[]>("/api/advisories?limit=25"),
+  draftAdvisory: (payload: {
+    zone_id?: string | null;
+    severity: AdvisorySeverity;
+    source_role?: AdvisorySourceRole;
+    audience?: AdvisoryAudience;
+  }) =>
+    apiFetch<AdvisoryDraftResponse>("/api/advisories/draft", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
   createAdvisory: (payload: {
     zone_id?: string | null;
     poi_id?: string | null;
     severity: AdvisorySeverity;
-    title: string;
-    message: string;
+    title?: string;
+    message?: string;
+    title_en?: string;
+    title_zh?: string;
+    message_en?: string;
+    message_zh?: string;
+    source_role?: AdvisorySourceRole;
+    audience?: AdvisoryAudience;
     issued_by_unit: string;
   }) =>
     apiFetch<ResidentAdvisory>("/api/advisories", {

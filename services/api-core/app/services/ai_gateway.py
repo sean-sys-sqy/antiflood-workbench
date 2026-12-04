@@ -317,3 +317,167 @@ async def test_ai_connection(cfg: RuntimeAIConfig) -> tuple[bool, str, int]:
     except Exception as exc:
         elapsed_ms = int((time.monotonic() - started) * 1000)
         return False, f"Connection error: {exc}", elapsed_ms
+
+
+def depth_body_height_hint(depth_cm: int) -> tuple[str, str]:
+    if depth_cm < 15:
+        return ("ankle-deep", "约到脚踝高度")
+    if depth_cm < 30:
+        return ("mid-calf depth", "约到小腿肚位置")
+    if depth_cm < 50:
+        return ("knee-high", "约到成年人膝盖高度")
+    return ("above-knee to waist-deep", "已超膝盖甚至齐腰深")
+
+
+def build_auto_verification_advisory(
+    *,
+    poi_title: str,
+    zone_name_en: str | None,
+    zone_name_zh: str | None,
+    depth_cm: int,
+    verifier_name: str,
+) -> dict[str, str]:
+    body_en, body_zh = depth_body_height_hint(depth_cm)
+    area_en = zone_name_en or "local drainage corridor"
+    area_zh = zone_name_zh or "当前排水片区"
+    severity = "evacuate" if depth_cm >= 50 else ("warning" if depth_cm >= 30 else "detour")
+
+    title_en = f"Verified Flood Alert ({depth_cm} cm · {body_en}): {poi_title}"
+    title_zh = f"AI 核实自动预警（{depth_cm} cm · {body_zh}）：{poi_title}"
+    message_en = (
+        f"Field verifier ({verifier_name}) confirmed ponding at {poi_title} in {area_en} "
+        f"(est. {depth_cm} cm, {body_en}). Citizens: avoid entering and reroute. "
+        f"Rescue & Field teams: coordinate pump deployment and perimeter cones."
+    )
+    message_zh = (
+        f"经现场核验员（{verifier_name}）实地确认，{area_zh}「{poi_title}」存在积水"
+        f"（约 {depth_cm} cm，{body_zh}）。请周边市民远离避开并提前绕行；"
+        f"请辖区应急救援队及巡查人员注意现场防护并视情前往抽排警戒。"
+    )
+    return {
+        "severity": severity,
+        "title_en": title_en[:200],
+        "title_zh": title_zh[:200],
+        "message_en": message_en,
+        "message_zh": message_zh,
+    }
+
+
+async def draft_advisory_with_ai(
+    *,
+    city_name_en: str,
+    city_name_zh: str,
+    zone_name_en: str | None,
+    zone_name_zh: str | None,
+    severity: str,
+    source_role: str,
+    active_count: int,
+    pending_count: int,
+    max_depth_cm: int,
+    precip_mm_h: float,
+    peak_12h_mm: float,
+    top_titles: list[str],
+) -> dict[str, Any]:
+    area_en = zone_name_en or f"{city_name_en} Citywide"
+    area_zh = zone_name_zh or f"{city_name_zh}全市"
+    body_en, body_zh = depth_body_height_hint(max_depth_cm or 30)
+    spots_str = "; ".join(top_titles[:3]) if top_titles else "key low-lying corridors"
+
+    sev_en = {
+        "evacuate": "Urgent Flood Avoidance & Vehicle Relocation",
+        "warning": "Urban Waterlogging Safety Bulletin",
+        "detour": "Traffic Detour & Drainage Operations Notice",
+    }.get(severity, "Urban Flood Advisory")
+    sev_zh = {
+        "evacuate": "紧急避险与地库挪车通告",
+        "warning": "城市内涝积水安全预警",
+        "detour": "积水路段绕行与排涝提示",
+    }.get(severity, "内涝安全广播")
+
+    depth_part_en = (
+        f"Peak verified depth has reached ~{max_depth_cm} cm ({body_en}) across spots including {spots_str}."
+        if active_count > 0
+        else "Monitoring teams remain on standby across low-lying pockets."
+    )
+    depth_part_zh = (
+        f"当前已核实点位最大积水约 {max_depth_cm} cm（{body_zh}），重点涉及 {spots_str}。"
+        if active_count > 0
+        else "各低洼易涝片区监测队伍已进入值守状态。"
+    )
+
+    draft_en = {
+        "title_en": f"[{area_en}] {sev_en}",
+        "title_zh": f"【{area_zh}】{sev_zh}",
+        "message_en": (
+            f"{active_count} verified flood point(s) active and {pending_count} pending verification in {area_en} "
+            f"(live rain {precip_mm_h:.1f} mm/h, 12h peak {peak_12h_mm:.1f} mm). {depth_part_en} "
+            "Avoid underpasses, stay clear of submerged manholes, and wait at least 1 hour after rain eases before passing."
+        ),
+        "message_zh": (
+            f"{area_zh}当前有 {active_count} 处已核实积水点、{pending_count} 处待核验上报"
+            f"（实况降雨 {precip_mm_h:.1f} mm/h，12小时峰值 {peak_12h_mm:.1f} mm）。{depth_part_zh}"
+            "请市民切勿涉水通过下穿涵洞，远离井盖与积水区域，建议雨势减弱排涝约 1 小时后再通行。"
+        ),
+    }
+
+    cfg = load_runtime_ai_config()
+    if cfg.provider == "rule-only" or (cfg.provider != "ollama" and not cfg.api_key):
+        return {
+            **draft_en,
+            "severity": severity,
+            "provider": cfg.provider,
+            "model": cfg.model,
+            "fallback_reason": None,
+        }
+
+    prompt = (
+        f"Draft a concise bilingual (English + Simplified Chinese) urban flood emergency broadcast "
+        f"issued by '{source_role}' for '{area_en}' / '{area_zh}' (severity='{severity}'). "
+        f"Live data: active_verified_pois={active_count}, pending_reports={pending_count}, "
+        f"max_depth_cm={max_depth_cm} ({body_en}), precip_mm_h={precip_mm_h:.1f}, peak_12h_mm={peak_12h_mm:.1f}, "
+        f"hotspots={spots_str}. "
+        'Return strict JSON only: {"title_en": str, "title_zh": str, "message_en": str, "message_zh": str}. '
+        "Keep messages plain-spoken, clear about water height (ankle/knee), avoidance, and clear for residents & field crews."
+    )
+    headers = {"Content-Type": "application/json"}
+    if cfg.api_key:
+        headers["Authorization"] = f"Bearer {cfg.api_key}"
+    body_payload: dict[str, Any] = {
+        "model": cfg.model,
+        "messages": [
+            {"role": "system", "content": "You are an urban flood emergency communications assistant. Output valid JSON only."},
+            {"role": "user", "content": prompt},
+        ],
+        "temperature": 0.2,
+    }
+    if cfg.provider in {"deepseek", "openai"}:
+        body_payload["response_format"] = {"type": "json_object"}
+
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.post(
+                f"{cfg.base_url.rstrip('/')}/chat/completions",
+                headers=headers,
+                json=body_payload,
+            )
+            resp.raise_for_status()
+            raw = resp.json()["choices"][0]["message"]["content"]
+            parsed = _extract_json_block(raw)
+        return {
+            "title_en": str(parsed.get("title_en") or draft_en["title_en"])[:200],
+            "title_zh": str(parsed.get("title_zh") or draft_en["title_zh"])[:200],
+            "message_en": str(parsed.get("message_en") or draft_en["message_en"]),
+            "message_zh": str(parsed.get("message_zh") or draft_en["message_zh"]),
+            "severity": severity,
+            "provider": cfg.provider,
+            "model": cfg.model,
+            "fallback_reason": None,
+        }
+    except Exception as exc:
+        return {
+            **draft_en,
+            "severity": severity,
+            "provider": cfg.provider,
+            "model": cfg.model,
+            "fallback_reason": f"AI draft fallback ({cfg.provider}): {exc}",
+        }
