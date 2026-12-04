@@ -13,6 +13,11 @@ map:
     - https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png
     - https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png
     - https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png
+  dark_basemap_tiles:
+    - https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png
+    - https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png
+    - https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png
+  default_theme: dark
   attribution: "© OpenStreetMap contributors © CARTO"
 
 emergency_hotlines:
@@ -35,3 +40,40 @@ rainfall_thresholds_mm_h:
   emergency: 50.0
 
 ai_default_provider: deepseek
+
+ibf_profile:
+  station_name_en: Hankou Hydrological Station
+  station_name_zh: 汉口水文站
+  overall_risk_score: 6.42
+  hazard_exposure: 7.1
+  vulnerability: 5.8
+  lack_of_coping_capacity: 4.2
+  return_period_impacts:
+    - period_years: 5
+      exposed_households: 4820
+      depth_scale: 0.75
+    - period_years: 20
+      exposed_households: 10240
+      depth_scale: 1.0
+    - period_years: 100
+      exposed_households: 14680
+      depth_scale: 1.35
+  risk_story_steps:
+    - step: 1
+      zone_id: wh-nanhu
+      title_en: South Lake (Nanhu) Lake-Basin Catchment
+      title_zh: 南湖低洼汇水盆地
+      narrative_en: High topographic wetness (TWI 0.91) combined with dense residential arterials creates rapid ponding along Luoshi South Rd during 20-year cloudbursts.
+      narrative_zh: 地形湿度指数高达 0.91，强降雨期间珞狮南路与南湖大道沿线径流汇集迅速，20 年一遇暴雨下极易形成深积水。
+    - step: 2
+      zone_id: wh-hankou-river
+      title_en: Hankou Riverside & Underpass Corridor
+      title_zh: 汉口沿江与下穿通道走廊
+      narrative_en: Historic drainage sub-basins behind the Yangtze embankment face tailwater surcharging when river stages rise alongside local storms.
+      narrative_zh: 汉口沿江老城区在长江高水位顶托与局地短时强降雨叠加时，立交桥涵及下穿通道极易发生倒灌积水。
+    - step: 3
+      zone_id: wh-guanggu
+      title_en: Optics Valley High-Imperviousness Belt
+      title_zh: 光谷关山高不透水率走廊
+      narrative_en: Rapid urbanization and high impervious surface fraction compress runoff concentration times, overloading storm grates along Guanshan Ave.
+      narrative_zh: 关山大道沿线高密度硬化地面导致汇流时间显著缩短，短历时暴雨常引起雨水箅子过流能力不足。

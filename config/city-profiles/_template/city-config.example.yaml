@@ -19,6 +19,11 @@ map:
     - https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png
     - https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png
     - https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png
+  dark_basemap_tiles:
+    - https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png
+    - https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png
+    - https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png
+  default_theme: dark
   attribution: "© OpenStreetMap contributors © CARTO"
 
 emergency_hotlines:
@@ -32,3 +37,28 @@ rainfall_thresholds_mm_h:
   emergency: 50.0
 
 ai_default_provider: deepseek
+
+ibf_profile:
+  station_name_en: Central Hydrological Station
+  station_name_zh: 示例水文站
+  overall_risk_score: 5.20
+  hazard_exposure: 5.8
+  vulnerability: 4.9
+  lack_of_coping_capacity: 4.1
+  return_period_impacts:
+    - period_years: 5
+      exposed_households: 1200
+      depth_scale: 0.75
+    - period_years: 20
+      exposed_households: 2800
+      depth_scale: 1.0
+    - period_years: 100
+      exposed_households: 4500
+      depth_scale: 1.35
+  risk_story_steps:
+    - step: 1
+      zone_id: example-lowland-01
+      title_en: Lowland Basin Exposure
+      title_zh: 示例低洼汇水区
+      narrative_en: Replace with local terrain and drainage vulnerability context.
+      narrative_zh: 替换为当地地形与排水脆弱性说明。
