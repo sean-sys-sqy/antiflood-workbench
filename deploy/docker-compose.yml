@@ -1,0 +1,54 @@
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    container_name: antiflood-postgis
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: antiflood
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  api-core:
+    build:
+      context: ..
+      dockerfile: services/api-core/Dockerfile
+    container_name: antiflood-api
+    restart: unless-stopped
+    depends_on:
+      - db
+    environment:
+      CITY_PROFILE: ${CITY_PROFILE:-wuhan}
+      DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/antiflood
+      UPLOAD_DIR: /app/data/uploads
+      AI_PROVIDER: ${AI_PROVIDER:-deepseek}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.deepseek.com/v1}
+      AI_MODEL: ${AI_MODEL:-deepseek-chat}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_SUPPORTS_VISION: ${AI_SUPPORTS_VISION:-false}
+      GEE_ENABLED: ${GEE_ENABLED:-false}
+      CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../config:/app/config:ro
+      - ../data:/app/data
+
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+    container_name: antiflood-web
+    restart: unless-stopped
+    depends_on:
+      - api-core
+    ports:
+      - "3000:3000"
+
+volumes:
+  pgdata:
