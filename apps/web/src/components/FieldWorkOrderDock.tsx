@@ -20,6 +20,9 @@ import {
   XCircle,
 } from "lucide-react";
 import { useI18n } from "@/i18n/context";
+import { en as enDict } from "@/i18n/en";
+import { zh as zhDict } from "@/i18n/zh";
+import { getPoiDesc, getPoiTitle } from "@/lib/geo";
 import type {
   AdvisoryAudience,
   AdvisoryDraftResponse,
@@ -37,6 +40,7 @@ type VerifierTab =
   | "pending_screened"
   | "active"
   | "closed"
+  | "all"
   | "broadcast";
 type RescueTab = "dispatches" | "high_risk" | "advisories";
 
@@ -144,12 +148,8 @@ export function FieldWorkOrderDock({
   const [verifierTab, setVerifierTab] = useState<VerifierTab>("flagged");
   const [rescueTab, setRescueTab] = useState<RescueTab>("dispatches");
 
-  const [rescueTeamName, setRescueTeamName] = useState(
-    "Municipal Emergency Rescue Squad 1"
-  );
-  const [verifierUnitName, setVerifierUnitName] = useState(
-    "Field Verification Team #1"
-  );
+  const [rescueTeamName, setRescueTeamName] = useState("");
+  const [verifierUnitName, setVerifierUnitName] = useState("");
   const [advisoryZoneId, setAdvisoryZoneId] = useState<string>("");
   const [advisoryPoiId, setAdvisoryPoiId] = useState<string | null>(null);
   const [advisorySeverity, setAdvisorySeverity] =
@@ -197,10 +197,12 @@ export function FieldWorkOrderDock({
         return verifierBuckets.active;
       case "closed":
         return verifierBuckets.closed;
+      case "all":
+        return scopedPois;
       default:
         return [];
     }
-  }, [verifierTab, verifierBuckets]);
+  }, [verifierTab, verifierBuckets, scopedPois]);
 
   // Rescue Unit active missions: SOS fast-track pinned first, then priority_score
   const rescueDispatches = useMemo(() => {
@@ -248,24 +250,24 @@ export function FieldWorkOrderDock({
     const useDetour = severity === "detour";
     setTitleEn(
       useDetour
-        ? `${t.fieldDock.prefillTemplateTitle} ${subjectLabel}`
-        : `[${t.fieldDock.severities[severity]}] ${subjectLabel}`
+        ? `${enDict.fieldDock.prefillTemplateTitle} ${subjectLabel}`
+        : `[${enDict.fieldDock.severities[severity]}] ${subjectLabel}`
     );
     setTitleZh(
       useDetour
-        ? `${t.fieldDock.prefillTemplateTitleZh} ${subjectLabel}`
-        : `【${t.fieldDock.severities[severity]}】${subjectLabel}`
+        ? `${zhDict.fieldDock.prefillTemplateTitleZh} ${subjectLabel}`
+        : `【${zhDict.fieldDock.severities[severity]}】${subjectLabel}`
     );
     setMessageEn(
       useDetour
-        ? t.fieldDock.prefillTemplateBody
+        ? enDict.fieldDock.prefillTemplateBody
         : severity === "evacuate"
         ? `High flood danger near ${subjectLabel}. Avoid underground garages/underpasses and relocate vehicles immediately.`
         : `Active flood warning in ${subjectLabel}. Expect deep street ponding; follow crew barriers and avoid low-lying lanes.`
     );
     setMessageZh(
       useDetour
-        ? t.fieldDock.prefillTemplateBodyZh
+        ? zhDict.fieldDock.prefillTemplateBodyZh
         : severity === "evacuate"
         ? `${subjectLabel} 内涝危险级别较高，请立即转移地下车库车辆，远离下穿通道与积水低洼区域。`
         : `${subjectLabel} 已发布强积水预警，请行人及车辆按现场指引绕行，切勿冒险涉水通行。`
@@ -316,8 +318,8 @@ export function FieldWorkOrderDock({
         audience: "citizens_and_field",
         issued_by_unit:
           sourceRole === "field_verifier"
-            ? verifierUnitName.trim() || "Field Verifier"
-            : rescueTeamName.trim() || "Emergency Rescue Unit",
+            ? verifierUnitName.trim() || t.v021.defaultVerifierUnit
+            : rescueTeamName.trim() || t.v021.defaultRescueUnit,
       });
       setTitleEn("");
       setTitleZh("");
@@ -383,6 +385,12 @@ export function FieldWorkOrderDock({
                     false,
                   ],
                   [
+                    "all",
+                    t.fieldDock.aiTabs.all,
+                    scopedPois.length,
+                    false,
+                  ],
+                  [
                     "broadcast",
                     t.fieldDock.verifierBroadcastTab,
                     advisories.length,
@@ -399,7 +407,7 @@ export function FieldWorkOrderDock({
                       setVerifierTab(key);
                       setExpanded(true);
                     }}
-                    className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                    className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-semibold transition xl:px-2.5 ${
                       active
                         ? "bg-white text-[#0c4a6e] shadow-xs"
                         : "bg-[#083344] text-cyan-100 hover:bg-[#0e7490]"
@@ -453,7 +461,7 @@ export function FieldWorkOrderDock({
                       setRescueTab(key);
                       setExpanded(true);
                     }}
-                    className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                    className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-semibold transition xl:px-2.5 ${
                       active
                         ? "bg-white text-[#0c4a6e] shadow-xs"
                         : "bg-[#083344] text-cyan-100 hover:bg-[#0e7490]"
@@ -572,10 +580,10 @@ export function FieldWorkOrderDock({
                           </div>
 
                           <h3 className="mt-2 line-clamp-1 text-sm font-bold text-slate-900">
-                            {poi.title}
+                            {getPoiTitle(poi, lang)}
                           </h3>
                           <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-600">
-                            {aiSummary || poi.description}
+                            {aiSummary || getPoiDesc(poi, lang)}
                           </p>
                         </div>
 
@@ -652,10 +660,21 @@ export function FieldWorkOrderDock({
                       <article
                         key={poi.id}
                         className={`flex flex-col justify-between rounded-xl bg-white p-3.5 shadow-xs transition ${
-                          selected ? "ring-2 ring-[#0e7490]" : ""
+                          selected ? "ring-2 ring-[#0e7490]" : "hover:shadow-sm"
                         }`}
                       >
-                        <div>
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => onSelectPoi(poi)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              onSelectPoi(poi);
+                            }
+                          }}
+                          className="cursor-pointer"
+                        >
                           <div className="flex flex-wrap items-center justify-between gap-1.5">
                             <div className="flex flex-wrap items-center gap-1">
                               <span
@@ -695,7 +714,7 @@ export function FieldWorkOrderDock({
                           </div>
 
                           <h3 className="mt-2 line-clamp-1 text-sm font-bold text-slate-900">
-                            {poi.title}
+                            {getPoiTitle(poi, lang)}
                           </h3>
                           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-600">
                             <span>{zoneLabel}</span>
@@ -728,7 +747,7 @@ export function FieldWorkOrderDock({
                                   onReviewAction(
                                     poi,
                                     "responding",
-                                    rescueTeamName
+                                    rescueTeamName.trim() || t.v021.defaultRescueUnit
                                   )
                                 }
                                 className="inline-flex items-center gap-1 rounded-lg bg-[#0c4a6e] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0e7490]"
@@ -772,12 +791,12 @@ export function FieldWorkOrderDock({
                                 const autoSev: AdvisorySeverity =
                                   poi.report_track === "sos_emergency" || depth >= 50
                                     ? "evacuate"
-                                    : depth >= 25
+                                    : depth >= 35
                                     ? "warning"
                                     : "detour";
                                 handleOpenNotifyForZone(
                                   poi.risk_zone_id,
-                                  poi.title,
+                                  getPoiTitle(poi, lang),
                                   poi.id,
                                   autoSev
                                 );
@@ -909,11 +928,11 @@ export function FieldWorkOrderDock({
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
                 <form
                   onSubmit={(e) => handleSubmitAdvisory(e, activeSource)}
-                  className="rounded-xl bg-white p-3.5 shadow-xs lg:col-span-6"
+                  className="rounded-xl bg-white p-2.5 shadow-xs lg:col-span-6"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-bold text-[#0c4a6e]">
-                      <Megaphone className="h-4 w-4" />
+                      <Megaphone className="h-4 w-4 shrink-0" />
                       <span>
                         {isVerifier
                           ? t.fieldDock.verifierBroadcastTitle
@@ -935,7 +954,7 @@ export function FieldWorkOrderDock({
                     </button>
                   </div>
 
-                  <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-700">
                         {t.fieldDock.targetZoneLabel}
@@ -943,7 +962,7 @@ export function FieldWorkOrderDock({
                       <select
                         value={advisoryZoneId}
                         onChange={(e) => setAdvisoryZoneId(e.target.value)}
-                        className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-base text-slate-900 md:text-xs"
+                        className="mt-0.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-base text-slate-900 md:text-xs"
                       >
                         <option value="">{t.fieldDock.citywideOption}</option>
                         {cityConfig.risk_zones.features.map((f) => {
@@ -977,34 +996,37 @@ export function FieldWorkOrderDock({
                             ? setVerifierUnitName(e.target.value)
                             : setRescueTeamName(e.target.value)
                         }
-                        className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-base text-slate-900 md:text-xs"
+                        placeholder={
+                          isVerifier
+                            ? t.v021.defaultVerifierUnit
+                            : t.v021.defaultRescueUnit
+                        }
+                        className="mt-0.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
                       />
                     </div>
                   </div>
 
-                  <div className="mt-2">
-                    <span className="block text-[11px] font-semibold text-slate-700">
-                      {t.fieldDock.severityLabel}
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-semibold text-slate-700">
+                      {t.fieldDock.severityLabel}:
                     </span>
-                    <div className="mt-1 flex flex-wrap gap-1.5">
-                      {(["detour", "warning", "evacuate"] as const).map((sev) => (
-                        <button
-                          key={sev}
-                          type="button"
-                          onClick={() => setAdvisorySeverity(sev)}
-                          className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                            advisorySeverity === sev
-                              ? "bg-[#0c4a6e] text-white"
-                              : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                          }`}
-                        >
-                          {t.fieldDock.severities[sev]}
-                        </button>
-                      ))}
-                    </div>
+                    {(["detour", "warning", "evacuate"] as const).map((sev) => (
+                      <button
+                        key={sev}
+                        type="button"
+                        onClick={() => setAdvisorySeverity(sev)}
+                        className={`rounded-lg px-2 py-0.5 text-[11px] font-semibold transition ${
+                          advisorySeverity === sev
+                            ? "bg-[#0c4a6e] text-white"
+                            : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                        }`}
+                      >
+                        {t.fieldDock.severities[sev]}
+                      </button>
+                    ))}
                   </div>
 
-                  <div className="mt-2 grid grid-cols-1 gap-2">
+                  <div className="mt-1.5 grid grid-cols-1 gap-1.5">
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-700">
                         {t.fieldDock.advisoryTitleLabel}
@@ -1019,7 +1041,7 @@ export function FieldWorkOrderDock({
                             : setTitleEn(e.target.value)
                         }
                         placeholder={t.fieldDock.advisoryTitlePlaceholder}
-                        className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
+                        className="mt-0.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
                       />
                     </div>
                     <div>
@@ -1036,12 +1058,12 @@ export function FieldWorkOrderDock({
                             : setMessageEn(e.target.value)
                         }
                         placeholder={t.fieldDock.advisoryMessagePlaceholder}
-                        className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
+                        className="mt-0.5 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
                       />
                     </div>
                   </div>
 
-                  <div className="mt-2.5 flex justify-end">
+                  <div className="mt-1.5 flex justify-end">
                     <button
                       type="submit"
                       disabled={sendingAdvisory}

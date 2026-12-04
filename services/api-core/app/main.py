@@ -86,7 +86,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Antiflood Workbench API",
-    version="0.2.3",
+    version="0.2.4",
     description="City-agnostic participatory urban flood AI workbench backend",
     lifespan=lifespan,
 )
@@ -197,7 +197,9 @@ def _serialize_poi(
         id=poi.id,
         city_id=poi.city_id,
         title=poi.title,
+        title_zh=getattr(poi, "title_zh", None),
         description=poi.description,
+        description_zh=getattr(poi, "description_zh", None),
         latitude=poi.latitude,
         longitude=poi.longitude,
         reported_depth_cm=poi.reported_depth_cm,
@@ -232,7 +234,7 @@ def health_check():
     ai_cfg = load_runtime_ai_config()
     return {
         "status": "ok",
-        "version": "0.2.3",
+        "version": "0.2.4",
         "city_profile": city.id,
         "ai_provider": ai_cfg.provider,
         "gee_enabled": settings.gee_enabled,
@@ -245,7 +247,7 @@ async def stream_events():
 
     async def event_generator():
         try:
-            yield "event: connected\ndata: {\"status\":\"connected\",\"version\":\"0.2.3\"}\n\n"
+            yield "event: connected\ndata: {\"status\":\"connected\",\"version\":\"0.2.4\"}\n\n"
             while True:
                 try:
                     data = await asyncio.wait_for(queue.get(), timeout=20.0)
@@ -1006,7 +1008,9 @@ async def retriage_poi(poi_id: str, db: Session = Depends(get_db)):
     triage = await run_ai_triage(
         city_name_en=city_name_en,
         title=poi.title,
+        title_zh=getattr(poi, "title_zh", None),
         description=poi.description,
+        description_zh=getattr(poi, "description_zh", None),
         latitude=poi.latitude,
         longitude=poi.longitude,
         reported_depth_cm=poi.reported_depth_cm,

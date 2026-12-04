@@ -7,7 +7,7 @@ export const en = {
     subtitle: "Each layer provides a tailored interface, map perspective, and permission boundary for",
     switchRole: "Switch Role",
     baselineNote:
-      "v0.2.2 Earth Layers: HAND/TWI terrain, WorldPop population grid, and residential community polygons drive the exposure model; live GEE export is optional via services/gee-worker.",
+      "v0.2.4 Earth Layers: HAND/TWI terrain, WorldPop population grid, and residential community polygons drive the exposure model; live GEE export is optional via services/gee-worker.",
     tiers: {
       citizen: {
         badge: "Layer 1 · Public Safety",
@@ -415,5 +415,10 @@ export const en = {
     clearedRecededLabel: "Cleared / Receded",
     aiDraftPrefix: "AI Draft",
     defaultGovUnit: "Municipal Flood Command Center",
+    defaultVerifierUnit: "Field Verification Team #1",
+    defaultRescueUnit: "Emergency Rescue Squad #1",
+    alreadyTriagedNote: "No pending triage/dispatch actions for your current role in this status.",
+    mobileReportShort: "Report",
+    mobileFloodsShort: "Floods",
   },
 } as const;

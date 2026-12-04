@@ -89,6 +89,7 @@ function buildPoiGeoJson(
         id: poi.id,
         status: poi.status,
         title: poi.title,
+        title_zh: poi.title_zh ?? "",
         depth_cm: poi.verification?.estimated_depth_cm ?? poi.reported_depth_cm,
         priority_score: poi.priority_score,
         selected: poi.id === selectedPoiId,
@@ -640,13 +641,17 @@ export function FloodMap({
       map.getCanvas().style.cursor = "pointer";
       const props = feat.properties || {};
       const depthWord = langRef.current === "zh" ? "水深" : "Depth";
+      const displayTitle =
+        langRef.current === "zh"
+          ? props.title_zh || props.title || ""
+          : props.title || "";
       const detail = isCitizenRef.current
         ? `${depthWord}: ${props.depth_cm ?? "-"} cm`
         : `${depthWord}: ${props.depth_cm ?? "-"} cm · P${props.priority_score ?? "-"}`;
       popupRef.current
         .setLngLat(e.lngLat)
         .setHTML(
-          `<div style="font-size:12px;line-height:1.4"><strong>${props.title ?? ""}</strong><br/><span style="opacity:0.8">${detail}</span></div>`
+          `<div style="font-size:12px;line-height:1.4"><strong>${displayTitle}</strong><br/><span style="opacity:0.8">${detail}</span></div>`
         )
         .addTo(map);
     });

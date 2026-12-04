@@ -19,6 +19,38 @@ export function haversineMeters(
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+export function getPoiTitle(
+  poi: Pick<HazardPOI, "title" | "title_zh">,
+  lang: "en" | "zh"
+): string {
+  return lang === "zh" ? poi.title_zh || poi.title : poi.title;
+}
+
+export function getPoiDesc(
+  poi: Pick<HazardPOI, "description" | "description_zh">,
+  lang: "en" | "zh"
+): string {
+  return lang === "zh" ? poi.description_zh || poi.description : poi.description;
+}
+
+export function formatFallbackReason(
+  reason: string | null | undefined,
+  lang: "en" | "zh"
+): string | null {
+  if (!reason) return null;
+  if (lang !== "zh") return reason;
+  if (reason.includes("No API key configured")) {
+    return "未配置大模型密钥，已由确定性规则引擎生成双语草稿。";
+  }
+  if (reason.includes("No AI API key configured")) {
+    return "未配置大模型密钥，已自动采用确定性规则研判降级。";
+  }
+  if (reason.includes("Rule-Only fallback")) {
+    return "外部模型调用受限，已自动降级为确定性规则研判。";
+  }
+  return reason;
+}
+
 export function formatDistance(meters: number, lang: "en" | "zh"): string {
   if (meters < 1000) {
     const rounded = Math.max(10, Math.round(meters / 10) * 10);
@@ -71,8 +103,8 @@ export function buildCitizenDirectGuidance(
       riskTone: "safe",
       headline:
         lang === "zh"
-          ? `积水已基本退去（余水约 ${depthCm} cm，低于脚踝）`
-          : `Water has largely drained (~${depthCm} cm)`,
+          ? `此前约 ${depthCm} cm 积水已基本退去（可谨慎通行）`
+          : `Peak ~${depthCm} cm ponding has largely drained`,
       proximityAdvice:
         lang === "zh"
           ? distanceLabel

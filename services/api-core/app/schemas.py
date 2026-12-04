@@ -40,7 +40,9 @@ class HazardPOIRead(BaseModel):
     id: str
     city_id: str
     title: str
+    title_zh: str | None = None
     description: str
+    description_zh: str | None = None
     latitude: float
     longitude: float
     reported_depth_cm: int

@@ -301,7 +301,7 @@ export function CitizenReportModal({
                     required={reportTrack === "sos_emergency"}
                     value={contactPhone}
                     onChange={(e) => setContactPhone(e.target.value)}
-                    placeholder={t.v021.sosPhoneRequired}
+                    placeholder={t.v02.sosPhonePlaceholder}
                     className={`mt-1 w-full rounded-lg border px-3 py-1.5 text-sm focus:border-rose-500 focus:outline-none ${
                       isDark
                         ? "border-rose-400/40 bg-slate-900 text-white placeholder:text-slate-400"

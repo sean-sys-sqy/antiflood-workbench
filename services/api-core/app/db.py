@@ -48,6 +48,8 @@ def init_db() -> None:
     if "hazard_pois" in tables:
         poi_cols = {col["name"] for col in inspector.get_columns("hazard_pois")}
         poi_migrations = {
+            "title_zh": "VARCHAR(200)",
+            "description_zh": "TEXT",
             "report_track": "VARCHAR(32) DEFAULT 'standard_flood'",
             "report_count": "INTEGER DEFAULT 1",
             "version": "INTEGER DEFAULT 1",

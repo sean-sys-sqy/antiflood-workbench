@@ -7,7 +7,7 @@ export const zh = {
     subtitle: "不同身份对应独立的视觉工作台、地理视角与操作权限边界 · 当前示范城市：",
     switchRole: "切换身份",
     baselineNote:
-      "v0.2.1 地球智能图层：HAND/TWI 地形、WorldPop 人口栅格与小区面要素共同驱动暴露评估；可通过 services/gee-worker 可选接入 GEE 在线导出。",
+      "v0.2.4 地球智能图层：HAND/TWI 地形、WorldPop 人口栅格与小区面要素共同驱动暴露评估；可通过 services/gee-worker 可选接入 GEE 在线导出。",
     tiers: {
       citizen: {
         badge: "第一层 · 公众安全伴侣",
@@ -235,10 +235,10 @@ export const zh = {
     providerLabel: "模型服务商预设",
     baseUrlLabel: "OpenAI 兼容接口地址 (Base URL)",
     modelLabel: "模型名称 (Model)",
-    apiKeyLabel: "API Key（仅保存在本地运行目录，绝不上传 Git）",
+    apiKeyLabel: "API Key（仅存本地运行目录，不上传 Git）",
     apiKeyPlaceholder: "输入 API Key（留空则保留当前已配置密钥）",
     apiKeyConfigured: "已配置",
-    apiKeyNotSet: "未配置（当前自动使用 Rule-Only 规则降级）",
+    apiKeyNotSet: "未配置（自动使用规则引擎降级）",
     visionLabel: "当前模型支持多模态视觉（直接上传照片像素给大模型）",
     saveAiBtn: "保存 AI 配置",
     testAiBtn: "测试接口连通性",
@@ -415,5 +415,10 @@ export const zh = {
     clearedRecededLabel: "已退水 / 排险完成",
     aiDraftPrefix: "AI 草拟",
     defaultGovUnit: "市防汛应急指挥中心",
+    defaultVerifierUnit: "现场核查专班 #1",
+    defaultRescueUnit: "应急排水救援一队",
+    alreadyTriagedNote: "当前状态下您的角色暂无待执行动作，可查看取证详情或切换身份。",
+    mobileReportShort: "上报",
+    mobileFloodsShort: "积水",
   },
 } as const;

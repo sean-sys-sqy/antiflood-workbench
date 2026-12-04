@@ -1,7 +1,9 @@
 [
   {
     "title": "Nanhu Ave & Luoshi South Rd Intersection Ponding",
+    "title_zh": "南湖大道与珞狮南路交叉口积水",
     "description": "Water has risen above sedan wheel hubs near the bus stop; two-lane right-turn lane blocked.",
+    "description_zh": "公交站附近积水已漫过轿车轮毂，两条右转车道受阻。",
     "latitude": 30.5042,
     "longitude": 114.3428,
     "reported_depth_cm": 38,
@@ -18,7 +20,9 @@
   },
   {
     "title": "Jiefang Ave Underpass Approach Waterlogging",
+    "title_zh": "解放大道下穿引道积水",
     "description": "Rapid runoff accumulating at underpass ramp; pedestrians wading ankle-to-knee deep.",
+    "description_zh": "下穿通道坡道雨水快速汇聚，行人涉水深及脚踝至膝盖。",
     "latitude": 30.5845,
     "longitude": 114.2795,
     "reported_depth_cm": 45,
@@ -35,7 +39,9 @@
   },
   {
     "title": "Guanshan Ave Metro Exit Curb Flooding",
+    "title_zh": "关山大道地铁口非机动车道积水",
     "description": "Sidewalk and bike lane submerged near metro entrance; rescue team clearing blocked storm grates.",
+    "description_zh": "地铁口附近人行道与非机动车道淹没，救援队正在疏通堵塞雨水箅子。",
     "latitude": 30.4996,
     "longitude": 114.4095,
     "reported_depth_cm": 28,
@@ -52,7 +58,9 @@
   },
   {
     "title": "Zhongbei Rd Shahu Bridge Northbound Receded",
+    "title_zh": "中北路沙湖大桥北向积水已退",
     "description": "Earlier morning accumulation has drained after pump station activation; traffic flowing normally.",
+    "description_zh": "泵站启动抽排后早间积水已排空，目前路段交通恢复正常。",
     "latitude": 30.5698,
     "longitude": 114.3441,
     "reported_depth_cm": 12,
@@ -69,7 +77,9 @@
   },
   {
     "title": "Xudong Overpass Ramp Reported Deep Ponding",
+    "title_zh": "徐东立交匝道网报深积水待核实",
     "description": "Unverified tip claims water up to 65 cm on the elevated overpass ramp despite moderate local gauge readings.",
+    "description_zh": "未核实爆料称高架立交匝道积水达 65 cm，但周边站点雨量读数偏低。",
     "latitude": 30.5782,
     "longitude": 114.3515,
     "reported_depth_cm": 65,
@@ -93,7 +103,9 @@
   },
   {
     "title": "Hankou Railway Plaza Viral Flood Clip Re-upload",
+    "title_zh": "汉口火车站广场疑似旧图重传内涝消息",
     "description": "Social media screenshot claiming waist-deep submersion at station forecourt; matches historical storm archive.",
+    "description_zh": "社交平台截图声称站前广场积水齐腰，图像特征与历史暴雨归档高度吻合。",
     "latitude": 30.6184,
     "longitude": 114.2542,
     "reported_depth_cm": 85,

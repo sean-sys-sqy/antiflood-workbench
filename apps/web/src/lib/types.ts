@@ -158,7 +158,9 @@ export interface HazardPOI {
   id: string;
   city_id: string;
   title: string;
+  title_zh?: string | null;
   description: string;
+  description_zh?: string | null;
   latitude: number;
   longitude: number;
   reported_depth_cm: number;

@@ -48,7 +48,12 @@ import {
   getOrCreateDeviceToken,
   resolveAssetUrl,
 } from "@/lib/api";
-import { buildCitizenDirectGuidance } from "@/lib/geo";
+import {
+  buildCitizenDirectGuidance,
+  formatFallbackReason,
+  getPoiDesc,
+  getPoiTitle,
+} from "@/lib/geo";
 import { flushOfflineQueue, getOfflineQueue } from "@/lib/offlineQueue";
 import type {
   AdvisoryAudience,
@@ -170,7 +175,11 @@ export function WorkbenchApp() {
   const [govUnitName, setGovUnitName] = useState("");
   const [govDrafting, setGovDrafting] = useState(false);
   const [govPublishing, setGovPublishing] = useState(false);
-  const [govDraftMeta, setGovDraftMeta] = useState<string | null>(null);
+  const [govDraftMeta, setGovDraftMeta] = useState<{
+    provider: string;
+    model: string;
+    fallback_reason: string | null;
+  } | null>(null);
 
   // IbF state
   const [ibfTab, setIbfTab] = useState<IbFTabKey>("existing");
@@ -688,6 +697,7 @@ export function WorkbenchApp() {
       );
     } else {
       showToast(t.v021.gpsFallbackUsedLocation);
+      setToast(null);
       setPinningUserLocation(true);
     }
   };
@@ -705,11 +715,11 @@ export function WorkbenchApp() {
       setGovTitleZh(draft.title_zh);
       setGovMsgEn(draft.message_en);
       setGovMsgZh(draft.message_zh);
-      setGovDraftMeta(
-        draft.fallback_reason
-          ? `${draft.provider}/${draft.model} (${draft.fallback_reason})`
-          : `${draft.provider}/${draft.model}`
-      );
+      setGovDraftMeta({
+        provider: draft.provider,
+        model: draft.model,
+        fallback_reason: draft.fallback_reason,
+      });
     } catch (err) {
       showToast(err instanceof Error ? err.message : "AI draft failed");
     } finally {
@@ -951,10 +961,10 @@ export function WorkbenchApp() {
           />
 
           {/* Floating Minimal Civic Top Pill */}
-          <div className="pointer-events-none absolute left-3 right-14 top-3 z-20 flex flex-nowrap items-center justify-between gap-2">
+          <div className="pointer-events-none absolute left-3 right-14 top-3 z-20 flex flex-wrap items-center justify-between gap-1.5 sm:flex-nowrap sm:gap-2">
             <div className="pointer-events-auto flex shrink-0 items-center gap-2 rounded-2xl border border-slate-200 bg-white/95 px-2.5 py-1.5 shadow-md backdrop-blur-xs">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#0369a1] text-white">
-                <Droplets className="h-4 w-4" />
+              <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#0369a1] text-white sm:h-7 sm:w-7">
+                <Droplets className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </div>
               <span className="whitespace-nowrap text-xs font-bold text-slate-900 sm:text-sm">
                 {cityName} · {t.citizen.titleSuffix}
@@ -969,11 +979,13 @@ export function WorkbenchApp() {
               </span>
             </div>
 
-            <div className="pointer-events-auto flex shrink-0 flex-nowrap items-center gap-1.5 overflow-x-auto">
+            <div className="pointer-events-auto flex shrink-0 flex-nowrap items-center gap-1.5">
               <button
                 type="button"
+                aria-label={t.citizen.locateMeBtn}
+                title={t.citizen.locateMeBtn}
                 onClick={handleLocateCitizen}
-                className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-xs font-semibold shadow-sm ${
+                className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2 py-1.5 text-xs font-semibold shadow-sm sm:px-2.5 ${
                   userLocation
                     ? "border-[#15803d] bg-[#15803d] text-white"
                     : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
@@ -985,9 +997,11 @@ export function WorkbenchApp() {
 
               <button
                 type="button"
+                aria-label={t.ibf.riskLayerToggle}
+                title={t.ibf.riskLayerToggle}
                 aria-pressed={showRiskZones}
                 onClick={() => setShowRiskZones((v) => !v)}
-                className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-xs font-semibold shadow-sm ${
+                className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2 py-1.5 text-xs font-semibold shadow-sm sm:px-2.5 ${
                   showRiskZones
                     ? "border-sky-300 bg-sky-50 text-[#0369a1]"
                     : "border-slate-200 bg-white text-slate-700"
@@ -1034,7 +1048,7 @@ export function WorkbenchApp() {
               <button
                 type="button"
                 onClick={() => setLang(lang === "en" ? "zh" : "en")}
-                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 shadow-sm hover:bg-slate-50"
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-800 shadow-sm hover:bg-slate-50 sm:px-2.5"
               >
                 <Globe className="h-3.5 w-3.5 text-[#0369a1]" />
                 <span>{lang === "en" ? "EN / 中文" : "中文 / EN"}</span>
@@ -1043,7 +1057,7 @@ export function WorkbenchApp() {
               <button
                 type="button"
                 onClick={() => setActiveTier(null)}
-                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50"
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 sm:px-2.5"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 <span>{t.roleGate.switchRole}</span>
@@ -1053,7 +1067,7 @@ export function WorkbenchApp() {
 
           {/* Picking / User Location Banner */}
           {(pickingMode || pinningUserLocation) && (
-            <div className="absolute left-1/2 top-[68px] z-30 flex -translate-x-1/2 items-center gap-3 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-xl">
+            <div className="absolute left-3 right-14 top-[104px] z-30 flex items-center justify-between gap-3 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white shadow-xl sm:left-1/2 sm:right-auto sm:top-[68px] sm:-translate-x-1/2 sm:px-4">
               <span>
                 {pinningUserLocation
                   ? t.citizen.pinLocationHint
@@ -1069,7 +1083,7 @@ export function WorkbenchApp() {
                     setReportOpen(true);
                   }
                 }}
-                className="rounded-md bg-white/15 px-2.5 py-1 text-xs"
+                className="shrink-0 rounded-md bg-white/15 px-2.5 py-1 text-xs"
               >
                 {t.citizen.cancelPick}
               </button>
@@ -1095,9 +1109,9 @@ export function WorkbenchApp() {
                   latest.source_role as keyof typeof t.advisorySources
                 ] || latest.issued_by_unit;
               return (
-                <div className="pointer-events-auto absolute left-3 top-[68px] z-20 max-w-md rounded-xl border border-amber-300 bg-white/95 px-3.5 py-2.5 shadow-lg backdrop-blur-xs">
+                <div className="pointer-events-auto absolute left-3 right-14 top-[104px] z-20 rounded-xl border border-amber-300 bg-white/95 px-3.5 py-2.5 shadow-lg backdrop-blur-xs sm:right-auto sm:top-[68px] sm:w-[376px]">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-start gap-2">
+                    <div className="flex min-w-0 flex-1 items-start gap-2">
                       <span
                         className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${
                           latest.severity === "evacuate"
@@ -1109,7 +1123,7 @@ export function WorkbenchApp() {
                       >
                         <Megaphone className="h-3.5 w-3.5" />
                       </span>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
                           <span
                             className={`rounded px-1.5 py-0 text-[11px] ${
@@ -1124,7 +1138,7 @@ export function WorkbenchApp() {
                           >
                             {srcLabel}
                           </span>
-                          <span className="text-slate-600">
+                          <span className="truncate text-slate-600">
                             {latest.zone_id
                               ? lang === "zh"
                                 ? latest.zone_name_zh
@@ -1132,7 +1146,10 @@ export function WorkbenchApp() {
                               : t.fieldDock.citywideOption}
                           </span>
                         </div>
-                        <div className="mt-0.5 text-xs font-bold text-slate-900">
+                        <div
+                          title={advTitle}
+                          className="mt-0.5 truncate text-xs font-bold text-slate-900"
+                        >
                           {advTitle}
                         </div>
                         <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-slate-700">
@@ -1157,7 +1174,7 @@ export function WorkbenchApp() {
                       type="button"
                       aria-label="Dismiss advisory"
                       onClick={() => setDismissedAdvisoryId(latest.id)}
-                      className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      className="shrink-0 rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
@@ -1169,9 +1186,8 @@ export function WorkbenchApp() {
           {/* Citizen Public Safety Card (when a POI is clicked) */}
           {selectedPoi && detailOpen && (
             <div className="pointer-events-auto absolute bottom-[84px] left-3 right-3 z-20 flex max-h-[calc(100%-156px)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl sm:left-auto sm:right-14 sm:top-[68px] sm:bottom-[86px] sm:max-h-none sm:w-[368px]">
-              <div className="hud-scroll flex-1 overflow-y-auto p-4">
-              <div className="flex items-start justify-between gap-2">
-                <div>
+              <div className="flex shrink-0 items-start justify-between gap-2 border-b border-slate-100 px-4 pb-2.5 pt-3.5">
+                <div className="min-w-0">
                   <span
                     className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
                       LIGHT_STATUS_BADGE[selectedPoi.status]
@@ -1179,27 +1195,28 @@ export function WorkbenchApp() {
                   >
                     {t.status[selectedPoi.status]}
                   </span>
-                  <h2 className="mt-1.5 text-sm font-bold text-slate-900">
-                    {selectedPoi.title}
+                  <h2 className="mt-1 text-sm font-bold text-slate-900">
+                    {getPoiTitle(selectedPoi, lang)}
                   </h2>
-                  <p className="mt-1 text-xs text-slate-600">
-                    {selectedPoi.description || "—"}
-                  </p>
                 </div>
                 <button
                   type="button"
                   aria-label={t.v021.close}
                   onClick={() => setDetailOpen(false)}
-                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                  className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
+              <div className="hud-scroll flex-1 overflow-y-auto px-4 pb-4 pt-2.5">
+              <p className="text-xs text-slate-600">
+                {getPoiDesc(selectedPoi, lang) || "—"}
+              </p>
 
               {selectedPoi.photo_url && (
                 <img
                   src={resolveAssetUrl(selectedPoi.photo_url) ?? ""}
-                  alt={selectedPoi.title}
+                  alt={getPoiTitle(selectedPoi, lang)}
                   className="mt-3 max-h-40 w-full rounded-xl border border-slate-200 object-cover"
                 />
               )}
@@ -1240,6 +1257,7 @@ export function WorkbenchApp() {
                         <button
                           type="button"
                           onClick={() => {
+                            setToast(null);
                             setReopenPoiAfterPin(true);
                             setDetailOpen(false);
                             setPinningUserLocation(true);
@@ -1349,7 +1367,7 @@ export function WorkbenchApp() {
                   >
                     <div className="flex items-start justify-between gap-2">
                       <span className="text-xs font-semibold text-slate-900">
-                        {poi.title}
+                        {getPoiTitle(poi, lang)}
                       </span>
                       <span
                         className={`shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-semibold ${
@@ -1385,7 +1403,7 @@ export function WorkbenchApp() {
                       >
                         <div className="flex items-start justify-between gap-2">
                           <span className="text-xs font-semibold text-slate-700">
-                            {poi.title}
+                            {getPoiTitle(poi, lang)}
                           </span>
                           <span
                             className={`shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-semibold ${
@@ -1527,7 +1545,7 @@ export function WorkbenchApp() {
           )}
 
           {/* Bottom-Center Civic Floating Dock */}
-          <div className="pointer-events-auto absolute bottom-4 left-1/2 z-20 flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-200 bg-white/95 p-1.5 shadow-xl backdrop-blur-xs sm:gap-2">
+          <div className="pointer-events-auto absolute bottom-4 left-1/2 z-20 flex w-[calc(100%-16px)] max-w-fit -translate-x-1/2 items-center justify-between gap-1 rounded-2xl border border-slate-200 bg-white/95 p-1 shadow-xl backdrop-blur-xs sm:w-auto sm:justify-center sm:gap-2 sm:p-1.5">
             <button
               type="button"
               onClick={() => {
@@ -1536,10 +1554,11 @@ export function WorkbenchApp() {
                 setHotlinesOpen(false);
                 setReportOpen(true);
               }}
-              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#0369a1] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-sky-800"
+              className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-[#0369a1] px-2.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-sky-800 sm:gap-1.5 sm:px-4"
             >
-              <Plus className="h-4 w-4" />
-              <span>{t.citizen.reportBtn}</span>
+              <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              <span className="sm:hidden">{t.v021.mobileReportShort}</span>
+              <span className="hidden sm:inline">{t.citizen.reportBtn}</span>
             </button>
             <button
               type="button"
@@ -1549,10 +1568,13 @@ export function WorkbenchApp() {
                 setCitizenNoticesOpen(false);
                 setCitizenListOpen((v) => !v);
               }}
-              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 sm:gap-1.5 sm:px-3"
             >
-              <List className="h-4 w-4 text-[#0369a1]" />
-              <span>
+              <List className="h-3.5 w-3.5 text-[#0369a1] sm:h-4 sm:w-4" />
+              <span className="sm:hidden">
+                {t.v021.mobileFloodsShort} ({activeCitizenPoisCount})
+              </span>
+              <span className="hidden sm:inline">
                 {t.citizen.activeFloodsBtn} ({activeCitizenPoisCount})
               </span>
             </button>
@@ -1564,31 +1586,33 @@ export function WorkbenchApp() {
                 setHotlinesOpen(false);
                 setCitizenNoticesOpen((v) => !v);
               }}
-              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold text-[#164e87] hover:bg-blue-50"
+              className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2 py-2 text-xs font-semibold text-[#164e87] hover:bg-blue-50 sm:gap-1.5 sm:px-3"
             >
-              <Megaphone className="h-4 w-4" />
+              <Megaphone className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               <span>
                 {t.citizen.noticesBtn} ({advisories.length})
               </span>
             </button>
             <button
               type="button"
+              aria-label={t.citizen.hotlinesBtn}
+              title={t.citizen.hotlinesBtn}
               onClick={() => {
                 setDetailOpen(false);
                 setCitizenListOpen(false);
                 setCitizenNoticesOpen(false);
                 setHotlinesOpen((v) => !v);
               }}
-              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+              className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 sm:gap-1.5 sm:px-3"
             >
-              <PhoneCall className="h-4 w-4" />
+              <PhoneCall className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               <span className="hidden sm:inline">{t.citizen.hotlinesBtn}</span>
             </button>
           </div>
         </div>
 
         {toast && (
-          <div className="pointer-events-none fixed left-1/2 top-16 z-50 -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-medium text-white shadow-lg">
+          <div className="pointer-events-none fixed left-1/2 top-2.5 z-50 -translate-x-1/2 whitespace-nowrap rounded-xl bg-slate-900 px-4 py-1.5 text-xs font-medium text-white shadow-lg">
             {toast}
           </div>
         )}
@@ -1601,6 +1625,7 @@ export function WorkbenchApp() {
             hidden={pickingMode}
             theme="light"
             onRequestMapPick={() => {
+              setToast(null);
               setReportOpen(false);
               setPickingMode(true);
             }}
@@ -1693,25 +1718,25 @@ export function WorkbenchApp() {
         <header
           className={`z-30 flex h-12 shrink-0 items-center justify-between gap-2 px-3 text-white shadow-sm sm:px-4 ${brandPrimaryBg}`}
         >
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-2">
             <div
               className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${brandAccentBg} text-white`}
             >
               <Droplets className="h-4 w-4" />
             </div>
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="truncate text-sm font-bold tracking-tight">
+            <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+              <span className="text-xs font-bold tracking-tight xl:text-sm">
                 {isGov ? t.bipad.portalName : t.bipad.fieldOpsName}
               </span>
               <span className="text-xs opacity-60">·</span>
-              <span className="truncate text-xs font-semibold text-white/95">
+              <span className="text-xs font-semibold text-white">
                 {cityName}
               </span>
             </div>
 
             {/* Distinct Field Role Segmented Toggle: Field Verifier vs Rescue Unit */}
             {showFieldTopBar && (
-              <div className="ml-1 flex items-center rounded-lg bg-[#083344] p-0.5 ring-1 ring-white/15">
+              <div className="ml-0.5 flex shrink-0 items-center rounded-lg bg-[#083344] p-0.5 ring-1 ring-white/20">
                 {(["field_verifier", "rescue_unit"] as const).map((r) => {
                   const active = role === r;
                   return (
@@ -1719,7 +1744,7 @@ export function WorkbenchApp() {
                       key={r}
                       type="button"
                       onClick={() => setRole(r)}
-                      className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                      className={`whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-bold transition xl:px-2.5 ${
                         active
                           ? "bg-white text-[#0c4a6e] shadow-xs"
                           : "text-cyan-100 hover:text-white"
@@ -1732,19 +1757,24 @@ export function WorkbenchApp() {
               </div>
             )}
 
-            <div className="hidden items-center gap-1.5 rounded-md bg-white/15 px-2.5 py-0.5 text-xs font-semibold text-white lg:flex tabular-nums">
-              <CloudRain className="h-3.5 w-3.5" />
+            <div className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-white/25 bg-slate-900/50 px-2 py-0.5 text-xs font-semibold text-white lg:flex tabular-nums">
+              <CloudRain className="h-3.5 w-3.5 shrink-0" />
               <span>
                 {!weather
                   ? t.weather.loading
                   : weather.offline_fallback
                   ? t.weather.offline
-                  : `${t.weather.live}: ${weather.current_precipitation_mm} mm/h`}
+                  : (
+                    <>
+                      <span className="hidden xl:inline">{t.weather.live}: </span>
+                      {weather.current_precipitation_mm} mm/h
+                    </>
+                  )}
               </span>
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 xl:gap-2">
             {!isGov && (
             <select
               aria-label={t.v021.geofenceLabel}
@@ -1754,7 +1784,7 @@ export function WorkbenchApp() {
                 setGeofenceZoneId(nextZone);
                 setFocusZoneId(nextZone || null);
               }}
-              className="hidden max-w-[205px] shrink-0 rounded-lg bg-white/15 px-2 py-1 text-xs font-semibold text-white focus:outline-none md:block"
+              className="hidden max-w-[146px] shrink-0 rounded-lg border border-white/25 bg-slate-900/50 px-2 py-1 text-xs font-semibold text-white focus:outline-none md:block xl:max-w-[205px]"
             >
               <option value="" className="text-slate-900">
                 {t.v021.geofenceLabel}: {t.v021.geofenceAll}
@@ -1776,14 +1806,14 @@ export function WorkbenchApp() {
 
             <span
               title={t.v021.liveSyncTooltip}
-              className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold text-white md:flex"
+              className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/25 bg-slate-900/50 px-2 py-1 text-xs font-semibold text-white md:flex xl:px-2.5"
             >
               <span
                 className={`h-2 w-2 rounded-full ${
                   sseConnected ? "bg-emerald-400" : "bg-amber-300"
                 }`}
               />
-              <span>
+              <span className="hidden xl:inline">
                 {sseConnected ? t.v02.liveSyncOn : t.v02.liveSyncReconnecting}
               </span>
             </span>
@@ -1800,7 +1830,7 @@ export function WorkbenchApp() {
                 onClick={() =>
                   setBasemapTheme((m) => (m === "dark" ? "light" : "dark"))
                 }
-                className="hidden items-center gap-1 whitespace-nowrap rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold text-white hover:bg-white/25 sm:flex"
+                className="hidden items-center gap-1 whitespace-nowrap rounded-lg border border-white/25 bg-slate-900/55 px-2.5 py-1 text-xs font-semibold text-white hover:bg-slate-900/75 sm:flex"
               >
                 {basemapTheme === "dark" ? (
                   <Sun className="h-3.5 w-3.5 text-amber-300" />
@@ -1818,7 +1848,7 @@ export function WorkbenchApp() {
             <button
               type="button"
               onClick={() => setLang(lang === "en" ? "zh" : "en")}
-              className="flex items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold text-white hover:bg-white/25"
+              className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-white/25 bg-slate-900/55 px-2.5 py-1 text-xs font-semibold text-white hover:bg-slate-900/75"
             >
               <Globe className="h-3.5 w-3.5" />
               <span>{lang === "en" ? "EN / 中文" : "中文 / EN"}</span>
@@ -1827,7 +1857,7 @@ export function WorkbenchApp() {
             <button
               type="button"
               onClick={() => setActiveTier(null)}
-              className="flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-[#0c4a6e] shadow-xs hover:bg-slate-100"
+              className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-[#0c4a6e] shadow-xs hover:bg-slate-100"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>{t.roleGate.switchRole}</span>
@@ -1998,7 +2028,7 @@ export function WorkbenchApp() {
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0">
                                 <h3 className="text-xs font-bold leading-snug text-slate-900">
-                                  {poi.title}
+                                  {getPoiTitle(poi, lang)}
                                 </h3>
                                 {(poi.report_track === "sos_emergency" ||
                                   (poi.report_count ?? 1) > 1) && (
@@ -2032,14 +2062,13 @@ export function WorkbenchApp() {
                                   : poi.risk_zone_name_en
                                 : cityName}
                             </div>
-                            <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
                               <span>
                                 {t.bipad.sourcePrefix}:{" "}
                                 <strong className="font-medium text-slate-700">
                                   {poi.reporter_name}
                                 </strong>
                               </span>
-                              <span>·</span>
                               <span>
                                 {t.bipad.statusPrefix}:{" "}
                                 <strong className="font-semibold text-slate-800">
@@ -2149,7 +2178,11 @@ export function WorkbenchApp() {
           />
 
           {selectedCommunity && (
-            <div className="pointer-events-auto absolute bottom-14 right-3 z-30 w-[300px] rounded-xl border border-slate-200 bg-white p-3.5 text-slate-900 shadow-2xl">
+            <div
+              className={`pointer-events-auto absolute right-3 z-30 w-[290px] rounded-xl border border-slate-200 bg-white p-3.5 text-slate-900 shadow-2xl xl:w-[300px] ${
+                activeModule === "ibf" ? "bottom-[148px]" : "bottom-14"
+              }`}
+            >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
@@ -2274,30 +2307,6 @@ export function WorkbenchApp() {
                   <div className="h-4 w-px bg-slate-200" />
                   <button
                     type="button"
-                    aria-pressed={basemapTheme === "dark"}
-                    onClick={() =>
-                      setBasemapTheme((m) => (m === "light" ? "dark" : "light"))
-                    }
-                    className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium ${
-                      basemapTheme === "dark"
-                        ? "bg-slate-900 text-white"
-                        : "text-slate-700 hover:bg-slate-100"
-                    }`}
-                  >
-                    {basemapTheme === "light" ? (
-                      <Moon className="h-3.5 w-3.5" />
-                    ) : (
-                      <Sun className="h-3.5 w-3.5 text-amber-500" />
-                    )}
-                    <span>
-                      {basemapTheme === "light"
-                        ? t.header.themeDark
-                        : t.header.themeLight}
-                    </span>
-                  </button>
-                  <div className="h-4 w-px bg-slate-200" />
-                  <button
-                    type="button"
                     onClick={() => {
                       setFocusZoneId(null);
                       setResetViewSignal((n) => n + 1);
@@ -2385,32 +2394,30 @@ export function WorkbenchApp() {
                   );
                 })()}
 
-              {/* Bottom-Left Floating White Hazards Legend (kept hidden when Field dock + broadcast occupy short height) */}
-              {(isGov || !dockExpanded) && (
-                <div className="pointer-events-auto absolute bottom-3 left-3 z-20 hidden rounded-lg border border-slate-200 bg-white/95 px-3.5 py-2.5 text-xs text-slate-800 shadow-md lg:block">
-                  <div className="font-bold text-slate-900">
-                    {t.bipad.legendTitle}
-                  </div>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px]">
-                    {(
-                      [
-                        ["verified", "#dc2626"],
-                        ["pending_review", "#e5a93c"],
-                        ["responding", "#0369a1"],
-                        ["resolved", "#15803d"],
-                      ] as const
-                    ).map(([st, hex]) => (
-                      <span key={st} className="flex items-center gap-1.5">
-                        <span
-                          className="h-2.5 w-2.5 rounded-full"
-                          style={{ backgroundColor: hex }}
-                        />
-                        <span>{t.status[st]}</span>
-                      </span>
-                    ))}
-                  </div>
+              {/* Bottom-Left Floating White Hazards Legend */}
+              <div className="pointer-events-auto absolute bottom-3 left-3 z-20 hidden rounded-lg border border-slate-200 bg-white/95 px-3 py-2 text-xs text-slate-800 shadow-md lg:block">
+                <div className="font-bold text-slate-900">
+                  {t.bipad.legendTitle}
                 </div>
-              )}
+                <div className="mt-1 flex flex-wrap items-center gap-2.5 text-[11px]">
+                  {(
+                    [
+                      ["verified", "#dc2626"],
+                      ["pending_review", "#e5a93c"],
+                      ["responding", "#0369a1"],
+                      ["resolved", "#15803d"],
+                    ] as const
+                  ).map(([st, hex]) => (
+                    <span key={st} className="flex items-center gap-1.5">
+                      <span
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ backgroundColor: hex }}
+                      />
+                      <span>{t.status[st]}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
 
               {/* Bottom-Right Report Incident CTA (positioned clear of MapLibre zoom/compass controls & attribution) */}
               {!detailOpen && (
@@ -2429,40 +2436,40 @@ export function WorkbenchApp() {
               {/* Companion White AI Triage & Governance Drawer when an incident is selected */}
               {selectedPoi && detailOpen && (
                 <section className="pointer-events-auto absolute bottom-3 left-3 right-3 top-14 z-30 flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-2xl sm:left-auto sm:right-3 sm:w-[392px]">
-                  <div className="hud-scroll flex-1 overflow-y-auto p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
+                  <div className="flex shrink-0 items-start justify-between gap-2 border-b border-slate-200 bg-white px-4 pb-2.5 pt-3.5">
+                    <div className="min-w-0">
                       <div
                         className={`flex items-center gap-1.5 text-xs font-bold ${brandAccentText}`}
                       >
-                        <ShieldAlert className="h-4 w-4" />
+                        <ShieldAlert className="h-4 w-4 shrink-0" />
                         <span>{t.workbench.aiCardTitle}</span>
                       </div>
                       <h3 className="mt-1 text-sm font-bold text-slate-900">
-                        {selectedPoi.title}
+                        {getPoiTitle(selectedPoi, lang)}
                       </h3>
-                      <p className="mt-0.5 text-xs text-slate-600">
-                        {selectedPoi.description || "—"}
+                      <p className="mt-0.5 line-clamp-2 text-xs text-slate-600">
+                        {getPoiDesc(selectedPoi, lang) || "—"}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => setDetailOpen(false)}
-                      aria-label="Close detail"
-                      className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      aria-label={t.v021.close}
+                      className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                     >
                       <X className="h-4 w-4" />
                     </button>
                   </div>
+                  <div className="hud-scroll flex-1 overflow-y-auto px-4 py-3">
 
                   {selectedPoi.photo_url ? (
                     <img
                       src={resolveAssetUrl(selectedPoi.photo_url) ?? ""}
-                      alt={selectedPoi.title}
-                      className="mt-3 max-h-40 w-full rounded-xl border border-slate-200 object-cover"
+                      alt={getPoiTitle(selectedPoi, lang)}
+                      className="max-h-28 w-full rounded-xl border border-slate-200 object-cover"
                     />
                   ) : (
-                    <div className="mt-3 flex items-center gap-2.5 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
+                    <div className="flex items-center gap-2.5 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-600">
                       <Camera className="h-4 w-4 shrink-0 text-slate-400" />
                       <div className="min-w-0">
                         <div className="font-semibold text-slate-800">
@@ -2612,7 +2619,10 @@ export function WorkbenchApp() {
                         {selectedPoi.verification.fallback_reason && (
                           <p className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
                             {t.workbench.fallbackNotice}:{" "}
-                            {selectedPoi.verification.fallback_reason}
+                            {formatFallbackReason(
+                              selectedPoi.verification.fallback_reason,
+                              lang
+                            )}
                           </p>
                         )}
                       </div>
@@ -2620,119 +2630,159 @@ export function WorkbenchApp() {
                   )}
                   </div>
 
-                  {/* Sticky Moderator / Field Dispatch Actions Footer */}
-                  <div className="shrink-0 space-y-2 border-t border-slate-200 bg-slate-50 px-4 py-3">
-                    {isGov && (
-                      <div className="flex items-center justify-between text-[11px] text-slate-600">
-                        <span className="font-semibold">
-                          {t.workbench.roleLabel}
-                        </span>
-                        <select
-                          value={role}
-                          onChange={(e) =>
-                            setRole(e.target.value as WorkbenchRole)
-                          }
-                          className="rounded-md border border-slate-300 bg-white px-2 py-1 text-base font-semibold text-slate-800 focus:outline-none md:text-xs"
-                        >
-                          <option value="field_verifier">
-                            {t.workbench.roles.field_verifier}
-                          </option>
-                          <option value="rescue_unit">
-                            {t.workbench.roles.rescue_unit}
-                          </option>
-                          <option value="command_admin">
-                            {t.workbench.roles.command_admin}
-                          </option>
-                        </select>
-                      </div>
-                    )}
-                    <input
-                      type="text"
-                      value={assignedUnitInput}
-                      onChange={(e) => setAssignedUnitInput(e.target.value)}
-                      placeholder={t.workbench.assignedUnitPlaceholder}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 focus:border-[#0369a1] focus:outline-none md:text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={moderatorNoteInput}
-                      onChange={(e) => setModeratorNoteInput(e.target.value)}
-                      placeholder={t.workbench.moderatorNotePlaceholder}
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 focus:border-[#0369a1] focus:outline-none md:text-xs"
-                    />
-
-                    <div className="grid grid-cols-2 gap-2 pt-1">
-                      {(isGov || role === "field_verifier") && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleReviewAction(selectedPoi, "verified")
-                          }
-                          className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
-                            selectedPoi.status === "pending_review"
-                              ? `${brandAccentBg} text-white hover:brightness-110`
-                              : "border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-                          }`}
-                        >
-                          <ShieldCheck className="h-3.5 w-3.5" />
-                          <span>{t.workbench.actions.approve}</span>
-                        </button>
-                      )}
-                      {(isGov || role === "rescue_unit") && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleReviewAction(selectedPoi, "responding")
-                          }
-                          className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${
-                            selectedPoi.status === "verified"
-                              ? `${brandAccentBg} text-white hover:brightness-110`
-                              : "border border-sky-300 bg-sky-50 text-[#0369a1] hover:bg-sky-100"
-                          }`}
-                        >
-                          <Truck className="h-3.5 w-3.5" />
-                          <span>{t.workbench.actions.claim}</span>
-                        </button>
-                      )}
-                      {(isGov || role === "rescue_unit") && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleReviewAction(selectedPoi, "resolved")
-                          }
-                          className="flex items-center justify-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          <span>{t.workbench.actions.resolve}</span>
-                        </button>
-                      )}
-                      {(isGov || role === "rescue_unit") &&
-                        selectedPoi.status === "responding" && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleReviewAction(selectedPoi, "verified")
-                            }
-                            className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-                          >
-                            <RotateCcw className="h-3.5 w-3.5" />
-                            <span>{t.v02.releasePoolBtn}</span>
-                          </button>
+                  {/* Sticky Role & Status-Scoped Moderator / Field Dispatch Actions Footer */}
+                  {(() => {
+                    const isAdminGov = isGov && role === "command_admin";
+                    const canApprove =
+                      (isAdminGov || role === "field_verifier") &&
+                      (selectedPoi.status === "pending_review" ||
+                        (isAdminGov && selectedPoi.status === "rejected"));
+                    const canReject =
+                      (isAdminGov || role === "field_verifier") &&
+                      (selectedPoi.status === "pending_review" ||
+                        (isAdminGov && selectedPoi.status === "verified"));
+                    const canClaim =
+                      (isAdminGov || role === "rescue_unit") &&
+                      selectedPoi.status === "verified";
+                    const canResolve =
+                      ((isAdminGov || role === "rescue_unit") &&
+                        selectedPoi.status === "responding") ||
+                      (isAdminGov && selectedPoi.status === "verified");
+                    const canRelease =
+                      (isAdminGov || role === "rescue_unit") &&
+                      selectedPoi.status === "responding";
+                    const hasAnyAction =
+                      canApprove ||
+                      canReject ||
+                      canClaim ||
+                      canResolve ||
+                      canRelease;
+                    return (
+                      <div className="shrink-0 space-y-2 border-t border-slate-200 bg-slate-50 px-4 py-2.5">
+                        {isGov && (
+                          <div className="flex items-center justify-between text-[11px] text-slate-600">
+                            <span className="font-semibold">
+                              {t.workbench.roleLabel}
+                            </span>
+                            <select
+                              value={role}
+                              onChange={(e) =>
+                                setRole(e.target.value as WorkbenchRole)
+                              }
+                              className="rounded-md border border-slate-300 bg-white px-2 py-1 text-base font-semibold text-slate-800 focus:outline-none md:text-xs"
+                            >
+                              <option value="field_verifier">
+                                {t.workbench.roles.field_verifier}
+                              </option>
+                              <option value="rescue_unit">
+                                {t.workbench.roles.rescue_unit}
+                              </option>
+                              <option value="command_admin">
+                                {t.workbench.roles.command_admin}
+                              </option>
+                            </select>
+                          </div>
                         )}
-                      {(isGov || role === "field_verifier") && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleReviewAction(selectedPoi, "rejected")
-                          }
-                          className="flex items-center justify-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-100"
-                        >
-                          <XCircle className="h-3.5 w-3.5" />
-                          <span>{t.workbench.actions.reject}</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                        {hasAnyAction ? (
+                          <>
+                            {(canClaim || isAdminGov) && (
+                              <input
+                                type="text"
+                                value={assignedUnitInput}
+                                onChange={(e) =>
+                                  setAssignedUnitInput(e.target.value)
+                                }
+                                placeholder={t.workbench.assignedUnitPlaceholder}
+                                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 focus:border-[#0369a1] focus:outline-none md:text-xs"
+                              />
+                            )}
+                            <input
+                              type="text"
+                              value={moderatorNoteInput}
+                              onChange={(e) =>
+                                setModeratorNoteInput(e.target.value)
+                              }
+                              placeholder={t.workbench.moderatorNotePlaceholder}
+                              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 focus:border-[#0369a1] focus:outline-none md:text-xs"
+                            />
+                            <div className="grid grid-cols-2 gap-2 pt-0.5">
+                              {canApprove && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleReviewAction(selectedPoi, "verified")
+                                  }
+                                  className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${brandAccentBg} text-white hover:brightness-110`}
+                                >
+                                  <ShieldCheck className="h-3.5 w-3.5" />
+                                  <span>{t.workbench.actions.approve}</span>
+                                </button>
+                              )}
+                              {canClaim && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleReviewAction(selectedPoi, "responding")
+                                  }
+                                  className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition ${brandAccentBg} text-white hover:brightness-110`}
+                                >
+                                  <Truck className="h-3.5 w-3.5" />
+                                  <span>{t.workbench.actions.claim}</span>
+                                </button>
+                              )}
+                              {canResolve && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleReviewAction(selectedPoi, "resolved")
+                                  }
+                                  className="flex items-center justify-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  <span>{t.workbench.actions.resolve}</span>
+                                </button>
+                              )}
+                              {canRelease && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleReviewAction(selectedPoi, "verified")
+                                  }
+                                  className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                                >
+                                  <RotateCcw className="h-3.5 w-3.5" />
+                                  <span>{t.v02.releasePoolBtn}</span>
+                                </button>
+                              )}
+                              {canReject && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleReviewAction(selectedPoi, "rejected")
+                                  }
+                                  className="flex items-center justify-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-100"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                  <span>{t.workbench.actions.reject}</span>
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
+                            <span>{t.v021.alreadyTriagedNote}</span>
+                            <span
+                              className={`shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-semibold ${
+                                LIGHT_STATUS_BADGE[selectedPoi.status]
+                              }`}
+                            >
+                              {t.status[selectedPoi.status]}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </section>
               )}
             </>
@@ -2764,8 +2814,8 @@ export function WorkbenchApp() {
             };
             return (
             <>
-              <div className="hud-scroll pointer-events-none absolute left-3 top-3 z-20 flex max-h-[calc(100%-154px)] max-w-[calc(100%-24px)] flex-col items-start gap-2.5 overflow-y-auto xl:flex-row">
-                <div className="pointer-events-auto w-full max-w-[344px] space-y-2 sm:w-[344px]">
+              <div className="hud-scroll pointer-events-none absolute left-3 top-3 z-20 flex max-h-[calc(100%-154px)] max-w-[calc(100%-24px)] flex-col items-start gap-2.5 overflow-y-auto lg:flex-row">
+                <div className="pointer-events-auto w-full max-w-[344px] space-y-2 sm:w-[310px] xl:w-[344px]">
                   <div className="overflow-hidden rounded-xl border border-slate-200 bg-white/95 shadow-lg">
                     <div
                       className={`flex items-center justify-between px-3 py-2 text-xs font-bold text-white ${brandPrimaryBg}`}
@@ -2949,11 +2999,11 @@ export function WorkbenchApp() {
                 </div>
 
                 {/* 5-Tier Colored Risk Pill Stack */}
-                <div className="pointer-events-auto rounded-xl border border-slate-200 bg-white/95 p-2 shadow-lg xl:w-[158px]">
+                <div className="pointer-events-auto rounded-xl border border-slate-200 bg-white/95 p-2 shadow-lg lg:w-[144px] xl:w-[158px]">
                   <div className="mb-1.5 text-[11px] font-bold text-slate-800">
                     {t.ibf.riskTierStackTitle}
                   </div>
-                  <div className="flex flex-wrap gap-1.5 xl:flex-col">
+                  <div className="flex flex-wrap gap-1.5 lg:flex-col">
                     {RISK_TIER_META.map((tier) => {
                       const active = selectedTierFilter === tier.key;
                       const count = tierExposureCounts[tier.key];
@@ -3159,12 +3209,12 @@ export function WorkbenchApp() {
           {/* ==================== MODULE: VISRISK EXPLORER (Unified Governance Light BIPAD Style) ==================== */}
           {activeModule === "visrisk" && isGov && (
             <>
-              <aside className="hud-scroll pointer-events-auto flex max-h-[54vh] flex-col gap-2.5 overflow-y-auto border border-slate-200 bg-[#f3f4f6] p-3.5 text-slate-900 shadow-2xl md:absolute md:bottom-3 md:left-3 md:top-3 md:z-20 md:max-h-none md:w-[374px] md:rounded-xl">
-                <div className="border-b border-slate-200 pb-3">
+              <aside className="hud-scroll pointer-events-auto flex max-h-[54vh] flex-col gap-2 overflow-y-auto border border-slate-200 bg-[#f3f4f6] p-3 text-slate-900 shadow-2xl md:absolute md:bottom-3 md:left-3 md:top-3 md:z-20 md:max-h-none md:w-[374px] md:rounded-xl">
+                <div className="border-b border-slate-200 pb-2.5">
                   <div className="inline-flex items-center rounded bg-[#164e87] px-2 py-0.5 text-[11px] font-bold text-white">
                     VisRisk · {cityName}
                   </div>
-                  <h1 className="mt-2 font-serif text-2xl font-bold tracking-tight text-slate-900">
+                  <h1 className="mt-1.5 font-serif text-xl font-bold tracking-tight text-slate-900">
                     {t.visrisk.titlePrefix} {cityName}
                   </h1>
                   <div className="mt-2 flex flex-wrap gap-2.5 text-[11px] font-medium text-slate-700">
@@ -3452,18 +3502,18 @@ export function WorkbenchApp() {
 
           {/* ==================== MODULE: GOVERNANCE ANNOUNCEMENTS STUDIO (AI Draft + Publish) ==================== */}
           {activeModule === "announcements" && isGov && (
-            <div className="hud-scroll absolute inset-0 z-40 overflow-y-auto bg-[#f3f4f6] p-4 text-slate-900 md:p-6">
-              <div className="mx-auto grid max-w-6xl items-start gap-5 lg:grid-cols-12">
-                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-6">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="hud-scroll absolute inset-0 z-40 overflow-y-auto bg-[#f3f4f6] p-3 text-slate-900 md:p-4">
+              <div className="mx-auto grid max-w-6xl items-start gap-4 lg:grid-cols-12">
+                <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-6">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-2">
-                        <Megaphone className="h-5 w-5 text-[#c82333]" />
-                        <h2 className="text-base font-bold text-slate-900">
+                        <Megaphone className="h-4 w-4 text-[#c82333]" />
+                        <h2 className="text-sm font-bold text-slate-900">
                           {t.govAnnouncements.title}
                         </h2>
                       </div>
-                      <p className="mt-1 text-xs text-slate-600">
+                      <p className="mt-0.5 text-xs text-slate-600">
                         {t.govAnnouncements.subtitle}
                       </p>
                     </div>
@@ -3471,9 +3521,9 @@ export function WorkbenchApp() {
                       type="button"
                       disabled={govDrafting}
                       onClick={handleGovAiDraft}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-100 px-3 py-2 text-xs font-bold text-[#92400e] hover:bg-amber-200 disabled:opacity-60"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-amber-100 px-3 py-1.5 text-xs font-bold text-[#92400e] hover:bg-amber-200 disabled:opacity-60"
                     >
-                      <Sparkles className="h-4 w-4" />
+                      <Sparkles className="h-3.5 w-3.5" />
                       <span>
                         {govDrafting
                           ? t.govAnnouncements.drafting
@@ -3483,16 +3533,19 @@ export function WorkbenchApp() {
                   </div>
 
                   {govDraftMeta && (
-                    <div className="mt-3 rounded-lg bg-amber-50 px-3 py-1.5 text-[11px] font-semibold text-[#92400e]">
-                      {t.v021.aiDraftPrefix}: {govDraftMeta}
+                    <div className="mt-2 rounded-lg bg-amber-50 px-3 py-1 text-[11px] font-semibold text-[#92400e]">
+                      {t.v021.aiDraftPrefix}: {govDraftMeta.provider}/{govDraftMeta.model}
+                      {govDraftMeta.fallback_reason
+                        ? ` (${formatFallbackReason(govDraftMeta.fallback_reason, lang)})`
+                        : ""}
                     </div>
                   )}
 
                   <form
                     onSubmit={handlePublishGovAnnouncement}
-                    className="mt-4 space-y-3"
+                    className="mt-2.5 space-y-2.5"
                   >
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                       <div>
                         <label className="block text-xs font-bold text-slate-800">
                           {t.fieldDock.targetZoneLabel}
@@ -3500,7 +3553,7 @@ export function WorkbenchApp() {
                         <select
                           value={govZoneId}
                           onChange={(e) => setGovZoneId(e.target.value)}
-                          className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-base text-slate-900 md:text-xs"
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-base text-slate-900 md:text-xs"
                         >
                           <option value="">{t.fieldDock.citywideOption}</option>
                           {cityConfig.risk_zones.features.map((f) => {
@@ -3532,23 +3585,23 @@ export function WorkbenchApp() {
                           value={govUnitName}
                           onChange={(e) => setGovUnitName(e.target.value)}
                           placeholder={t.v021.defaultGovUnit}
-                          className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
                         />
                       </div>
                     </div>
 
-                    <div>
-                      <span className="block text-xs font-bold text-slate-800">
-                        {t.fieldDock.severityLabel}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold text-slate-800">
+                        {t.fieldDock.severityLabel}:
                       </span>
-                      <div className="mt-1.5 flex flex-wrap gap-2">
+                      <div className="flex flex-wrap gap-1.5">
                         {(["detour", "warning", "evacuate"] as const).map(
                           (sev) => (
                             <button
                               key={sev}
                               type="button"
                               onClick={() => setGovSeverity(sev)}
-                              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
                                 govSeverity === sev
                                   ? "bg-[#164e87] text-white"
                                   : "border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100"
@@ -3561,7 +3614,7 @@ export function WorkbenchApp() {
                       </div>
                     </div>
 
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
                       <div className="text-xs font-bold text-[#164e87]">
                         {t.govAnnouncements.enSection}
                       </div>
@@ -3570,18 +3623,18 @@ export function WorkbenchApp() {
                         value={govTitleEn}
                         onChange={(e) => setGovTitleEn(e.target.value)}
                         placeholder={t.fieldDock.advisoryTitlePlaceholder}
-                        className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
+                        className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
                       />
                       <textarea
-                        rows={5}
+                        rows={3}
                         value={govMsgEn}
                         onChange={(e) => setGovMsgEn(e.target.value)}
                         placeholder={t.fieldDock.advisoryMessagePlaceholder}
-                        className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
+                        className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
                       />
                     </div>
 
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
                       <div className="text-xs font-bold text-[#164e87]">
                         {t.govAnnouncements.zhSection}
                       </div>
@@ -3590,21 +3643,21 @@ export function WorkbenchApp() {
                         value={govTitleZh}
                         onChange={(e) => setGovTitleZh(e.target.value)}
                         placeholder="请输入中文公告标题（可由 AI 一键生成后修改）"
-                        className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
+                        className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
                       />
                       <textarea
-                        rows={5}
+                        rows={3}
                         value={govMsgZh}
                         onChange={(e) => setGovMsgZh(e.target.value)}
                         placeholder="请输入中文避险与调度正文..."
-                        className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
+                        className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
                       />
                     </div>
 
                     <button
                       type="submit"
                       disabled={govPublishing}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#c82333] px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-red-800 disabled:opacity-60"
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#c82333] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-red-800 disabled:opacity-60"
                     >
                       <Megaphone className="h-4 w-4" />
                       <span>
