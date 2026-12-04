@@ -8,6 +8,9 @@ import type {
   AuditLogItem,
   CitizenReportItem,
   CityConfigResponse,
+  EarthImpactResponse,
+  EarthLayersResponse,
+  GeeSyncResponse,
   HazardPOI,
   POIStatus,
   ResidentAdvisory,
@@ -117,6 +120,7 @@ export const api = {
       note?: string;
       auto_broadcast?: boolean;
       expected_version?: number;
+      actor_zone_id?: string;
     }
   ) =>
     apiFetch<HazardPOI>(`/api/pois/${poiId}/review`, {
@@ -169,6 +173,7 @@ export const api = {
     model: string;
     api_key?: string;
     supports_vision: boolean;
+    privacy_blur_enabled?: boolean;
   }) =>
     apiFetch<AISettings>("/api/settings/ai", {
       method: "PUT",
@@ -187,6 +192,27 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
+  getEarthLayers: () => apiFetch<EarthLayersResponse>("/api/earth/layers"),
+  getEarthImpact: (returnPeriod: number, rainMm: number) =>
+    apiFetch<EarthImpactResponse>(
+      `/api/earth/impact?return_period=${returnPeriod}&rain_mm=${rainMm}`
+    ),
+  importCommunities: (geojsonText: string) =>
+    apiFetch<{ status: string; communities_count: number }>(
+      "/api/earth/import-communities",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: geojsonText,
+      }
+    ),
+  resetCommunities: () =>
+    apiFetch<{ status: string; override_removed: boolean }>(
+      "/api/earth/reset-communities",
+      { method: "POST" }
+    ),
+  runGeeSync: () =>
+    apiFetch<GeeSyncResponse>("/api/earth/gee-sync", { method: "POST" }),
   resetDemo: () =>
     apiFetch<{ status: string; seeded_count: number }>("/api/demo/reset", {
       method: "POST",

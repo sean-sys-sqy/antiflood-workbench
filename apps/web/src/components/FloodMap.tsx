@@ -21,6 +21,11 @@ interface FloodMapProps {
   pickedCoords: { lat: number; lng: number } | null;
   userLocation?: { lat: number; lng: number } | null;
   onPickCoords: (coords: { lat: number; lng: number }) => void;
+  communitiesGeoJson?: GeoJSON.FeatureCollection | null;
+  populationGridGeoJson?: GeoJSON.FeatureCollection | null;
+  showCommunities?: boolean;
+  showPopGrid?: boolean;
+  onSelectCommunity?: (communityId: string) => void;
 }
 
 function pointInRing(lng: number, lat: number, ring: number[][]): boolean {
@@ -210,6 +215,11 @@ export function FloodMap({
   pickedCoords,
   userLocation = null,
   onPickCoords,
+  communitiesGeoJson = null,
+  populationGridGeoJson = null,
+  showCommunities = false,
+  showPopGrid = false,
+  onSelectCommunity,
 }: FloodMapProps) {
   const { lang } = useI18n();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -243,6 +253,16 @@ export function FloodMap({
   const focusZoneRef = useRef(focusZoneId);
   focusZoneRef.current = focusZoneId;
   const popupRef = useRef<maplibregl.Popup | null>(null);
+  const communitiesRef = useRef(communitiesGeoJson);
+  communitiesRef.current = communitiesGeoJson;
+  const popGridRef = useRef(populationGridGeoJson);
+  popGridRef.current = populationGridGeoJson;
+  const showCommRef = useRef(showCommunities);
+  showCommRef.current = showCommunities;
+  const showPopRef = useRef(showPopGrid);
+  showPopRef.current = showPopGrid;
+  const onSelectCommunityRef = useRef(onSelectCommunity);
+  onSelectCommunityRef.current = onSelectCommunity;
 
   const attachFloodLayers = useCallback(
     (map: maplibregl.Map) => {
@@ -255,6 +275,9 @@ export function FloodMap({
         "pick-point-halo",
         "pois-circle",
         "pois-selected-halo",
+        "communities-outline",
+        "communities-fill",
+        "pop-grid-fill",
         "risk-grid-dots",
         "risk-zones-line",
         "risk-zones-fill",
@@ -266,6 +289,8 @@ export function FloodMap({
         "user-location-source",
         "pick-point-source",
         "pois-source",
+        "communities-source",
+        "pop-grid-source",
         "risk-grid-points",
         "risk-zones",
       ];
@@ -383,6 +408,67 @@ export function FloodMap({
           ],
           "line-opacity": lineOpacity,
         },
+      });
+
+      // Earth Intelligence layers (population grid + residential communities), beneath POI pins
+      const emptyFc: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
+      map.addSource("pop-grid-source", {
+        type: "geojson",
+        data: popGridRef.current ?? emptyFc,
+      });
+      map.addSource("communities-source", {
+        type: "geojson",
+        data: communitiesRef.current ?? emptyFc,
+      });
+      map.addLayer({
+        id: "pop-grid-fill",
+        type: "fill",
+        source: "pop-grid-source",
+        layout: { visibility: showPopRef.current ? "visible" : "none" },
+        paint: {
+          "fill-color": [
+            "interpolate",
+            ["linear"],
+            ["coalesce", ["get", "pop_count"], 0],
+            0,
+            "#e0f2fe",
+            2500,
+            "#7dd3fc",
+            6000,
+            "#0369a1",
+          ],
+          "fill-opacity": 0.42,
+          "fill-outline-color": "#0c4a6e",
+        },
+      });
+      map.addLayer({
+        id: "communities-fill",
+        type: "fill",
+        source: "communities-source",
+        layout: { visibility: showCommRef.current ? "visible" : "none" },
+        paint: {
+          "fill-color": [
+            "match",
+            ["get", "risk_tier"],
+            "very_high",
+            "#b91c1c",
+            "high",
+            "#ea580c",
+            "medium",
+            "#eab308",
+            "low",
+            "#65a30d",
+            "#2563eb",
+          ],
+          "fill-opacity": 0.55,
+        },
+      });
+      map.addLayer({
+        id: "communities-outline",
+        type: "line",
+        source: "communities-source",
+        layout: { visibility: showCommRef.current ? "visible" : "none" },
+        paint: { "line-color": "#0f172a", "line-width": 1.6 },
       });
 
       // Native WebGL POI layers — locked in WebGL coordinates with zero pan lag or drag transition
@@ -564,6 +650,21 @@ export function FloodMap({
       popupRef.current?.remove();
     });
 
+    map.on("click", "communities-fill", (e) => {
+      if (pickingModeRef.current) return;
+      const poiHits = map.queryRenderedFeatures(e.point, { layers: ["pois-circle"] });
+      if (poiHits.length > 0) return;
+      const cid = e.features?.[0]?.properties?.community_id;
+      if (cid) onSelectCommunityRef.current?.(String(cid));
+    });
+
+    map.on("mouseenter", "communities-fill", () => {
+      if (!pickingModeRef.current) map.getCanvas().style.cursor = "pointer";
+    });
+    map.on("mouseleave", "communities-fill", () => {
+      if (!pickingModeRef.current) map.getCanvas().style.cursor = "";
+    });
+
     map.on("click", (e) => {
       if (pickingModeRef.current) {
         onPickCoordsRef.current({
@@ -703,6 +804,28 @@ export function FloodMap({
       src.setData(buildPoiGeoJson(pois, selectedPoiId));
     }
   }, [pois, selectedPoiId]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    const empty: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
+    const comm = map.getSource("communities-source") as maplibregl.GeoJSONSource | undefined;
+    if (comm) comm.setData(communitiesGeoJson ?? empty);
+    const grid = map.getSource("pop-grid-source") as maplibregl.GeoJSONSource | undefined;
+    if (grid) grid.setData(populationGridGeoJson ?? empty);
+  }, [communitiesGeoJson, populationGridGeoJson]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    const commVis = showCommunities ? "visible" : "none";
+    for (const id of ["communities-fill", "communities-outline"]) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", commVis);
+    }
+    if (map.getLayer("pop-grid-fill")) {
+      map.setLayoutProperty("pop-grid-fill", "visibility", showPopGrid ? "visible" : "none");
+    }
+  }, [showCommunities, showPopGrid]);
 
   useEffect(() => {
     const map = mapRef.current;

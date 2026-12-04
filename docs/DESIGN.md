@@ -43,10 +43,14 @@ This document codifies the `v0.2.0` multi-tier visual system for `antiflood-work
 3. **Mandatory Role Gate + Always-Visible Switch Role (`apps/web/src/components/RoleGate.tsx`)**:
    * Entry requires choosing Citizen, Field Collaborator, or Governance Command.
    * Top-right **`Switch Role / 切换身份`** and **`EN / 中文`** controls remain persistently visible across **every** tier and module (plus desktop right-rail quick switch), ensuring one-click identity switching at any point.
-4. **v0.2.0 Closed-Loop Hardening & Real-Time Collaboration**:
+4. **v0.2.1 Earth Intelligence, Privacy & Geo-Fence**:
+   * **Earth layers (city-profile driven)**: `communities.geojson` (residential polygons with households, population, elderly ratio, basement garages, HAND, TWI, imperviousness) and `population-grid.geojson` live under `config/city-profiles/<city>/`; `GET /api/earth/impact` computes per-community risk from terrain, return period, live rainfall and active POIs. Governance can import/reset municipal community GeoJSON at runtime (`data/earth_overrides/`, git-ignored via `data/`).
+   * **Privacy**: uploaded photos are re-encoded without EXIF/GPS and faces/plates candidates are blurred (toggle in Settings); evidence card shows a `Privacy Protected` badge.
+   * **Geo-fence**: Field Verifier / Rescue Unit reviews carry `actor_zone_id`; out-of-basin actions return `403` (Command Admin bypasses).
+5. **v0.2.0 Closed-Loop Hardening & Real-Time Collaboration**:
    * **Spatial-Temporal Clustering (100m / 2h)**: Nearby standard reports merge into existing active parent `HazardPOI` (`report_count` + child `CitizenReport` rows) with immediate priority escalation.
    * **Dual-Track SOS Fast-Track & PII Lifecycle**: `sos_emergency` reports receive priority `P100` (`sla_escalated=true`), phone masking (`138****5678`) in dispatch views, strict suppression from `view=citizen`, automatic field broadcast, and automatic raw-PII wipe on resolution.
    * **Concurrency, Quorum & Rate Guardrails**: Optimistic locking (`expected_version` -> `409 Conflict`), rescue `Release to Pool`, receded quorum auto-resolution (`receded_count >= 3` & `> confirm_count`, guarded against active `responding` crews), and device sliding-window rate limits (`12 / 600s`).
    * **Live SSE & Weak-Network Resilience**: `/api/events` SSE (`EventSource`) syncs updates across all three tiers (`Live Sync`), paired with client-side photo compression (`compressImageForUpload`, max `1280px`) and `localStorage` `offlineQueue` auto-flush on reconnect.
-5. **v0.3 Risk Data Baseline Notice**:
-   * The `v0.1–v0.2` baseline uses cached risk-zone polygons and live Open-Meteo rainfall. Full Google Earth Engine (GEE) terrain/water layers, gridded population rasters (WorldPop/GHSL), and community/residential polygon features (`小区面要素`) are documented and scheduled for `v0.3`.
+6. **Risk Data Baseline Notice**:
+   * Live GEE export is optional (`services/gee-worker/export_risk_zones.py --mode live --project-id <id>`); without it the app uses cached Hydro-DEM / WorldPop-derived layers shipped in each city profile.

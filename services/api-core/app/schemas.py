@@ -95,6 +95,7 @@ class ReviewRequest(BaseModel):
     note: str = ""
     auto_broadcast: bool = True
     expected_version: int | None = None
+    actor_zone_id: str | None = Field(default=None, max_length=64)
 
 
 class AuditLogRead(BaseModel):
@@ -117,6 +118,7 @@ class AISettingsRead(BaseModel):
     supports_vision: bool
     api_key_configured: bool
     api_key_masked: str
+    privacy_blur_enabled: bool = True
     presets: dict[str, dict[str, Any]]
 
 
@@ -126,6 +128,7 @@ class AISettingsUpdate(BaseModel):
     model: str
     api_key: str | None = None
     supports_vision: bool = False
+    privacy_blur_enabled: bool | None = None
 
 
 class AITestResponse(BaseModel):

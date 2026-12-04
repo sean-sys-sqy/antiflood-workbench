@@ -493,3 +493,141 @@ def test_receded_quorum_auto_resolution_and_responding_guard(client: TestClient)
         )
         assert r_resp.status_code == 200
         assert r_resp.json()["status"] == "responding"
+
+
+def test_earth_layers_and_dynamic_impact_calculation(client: TestClient):
+    layers = client.get("/api/earth/layers").json()
+    assert layers["communities_count"] == 10
+    assert layers["pop_grid_cells"] == 18
+    assert layers["data_source"] == "city_profile"
+
+    low = client.get("/api/earth/impact?return_period=5").json()
+    high = client.get("/api/earth/impact?return_period=100").json()
+    assert high["totals"]["exposed_population"] >= low["totals"]["exposed_population"]
+    assert high["totals"]["exposed_communities"] >= low["totals"]["exposed_communities"]
+    assert {p["period_years"] for p in high["by_return_period"]} == {5, 20, 100}
+
+    rainy = client.get("/api/earth/impact?return_period=20&rain_mm=50").json()
+    dry = client.get("/api/earth/impact?return_period=20&rain_mm=0").json()
+    rainy_scores = {c["community_id"]: c["risk_score"] for c in rainy["communities"]}
+    for c in dry["communities"]:
+        assert rainy_scores[c["community_id"]] >= c["risk_score"]
+    assert any(c["active_poi_count"] > 0 for c in dry["communities"])
+    assert len(dry["communities_geojson"]["features"]) == 10
+    assert len(dry["population_grid_geojson"]["features"]) == 18
+
+
+def test_import_and_reset_custom_communities_geojson(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    override = tmp_path / "earth_overrides" / "communities.geojson"
+    monkeypatch.setattr("app.city_loader.communities_override_path", lambda pid: override)
+    monkeypatch.setattr("app.services.earth_intel.communities_override_path", lambda pid: override)
+
+    good = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "properties": {"name_en": "Custom Estate", "households": 500, "population": 1400},
+                "geometry": {
+                    "type": "Polygon",
+                    "coordinates": [
+                        [[114.30, 30.50], [114.31, 30.50], [114.31, 30.51], [114.30, 30.51], [114.30, 30.50]]
+                    ],
+                },
+            }
+        ],
+    }
+    bad = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "properties": {},
+                "geometry": {
+                    "type": "Polygon",
+                    "coordinates": [[[1.0, 1.0], [1.1, 1.0], [1.1, 1.1], [1.0, 1.1], [1.0, 1.0]]],
+                },
+            }
+        ],
+    }
+    try:
+        assert client.post("/api/earth/import-communities", json=bad).status_code == 422
+        res = client.post("/api/earth/import-communities", json=good)
+        assert res.status_code == 200
+        assert res.json()["communities_count"] == 1
+        layers = client.get("/api/earth/layers").json()
+        assert layers["communities_count"] == 1
+        assert layers["data_source"] == "municipal_override"
+    finally:
+        reset = client.post("/api/earth/reset-communities")
+        assert reset.status_code == 200
+    assert client.get("/api/earth/layers").json()["communities_count"] == 10
+
+
+def test_photo_privacy_sanitization_strips_exif_and_records_badge(client: TestClient):
+    img = Image.new("RGB", (320, 240), (30, 90, 160))
+    exif = Image.Exif()
+    exif[0x010F] = "SecretCameraMaker"
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", exif=exif.tobytes())
+    raw = buf.getvalue()
+    assert len(Image.open(io.BytesIO(raw)).getexif()) > 0
+
+    res = client.post(
+        "/api/pois",
+        data={
+            "title": "Privacy test ponding",
+            "description": "Photo with embedded EXIF",
+            "latitude": 30.5500,
+            "longitude": 114.3100,
+            "reported_depth_cm": 20,
+        },
+        files={"photo": ("privacy.jpg", raw, "image/jpeg")},
+    )
+    assert res.status_code == 201
+    poi = res.json()
+    forensics = poi["verification"]["forensics"]
+    assert forensics["privacy_sanitized"] is True
+    assert forensics["exif_stripped"] is True
+    stored = settings.resolved_upload_dir / poi["photo_url"].split("/")[-1]
+    assert len(Image.open(stored).getexif()) == 0
+
+
+def test_field_geofence_scope_enforcement(client: TestClient):
+    pois = client.get("/api/pois").json()
+    target = next(p for p in pois if p["status"] == "verified" and p["risk_zone_id"])
+
+    blocked = client.patch(
+        f"/api/pois/{target['id']}/review",
+        json={
+            "status": "responding",
+            "actor_role": "rescue_unit",
+            "actor_name": "Rescue Alpha",
+            "actor_zone_id": "some-other-basin",
+        },
+    )
+    assert blocked.status_code == 403
+
+    admin = client.patch(
+        f"/api/pois/{target['id']}/review",
+        json={
+            "status": "responding",
+            "actor_role": "command_admin",
+            "actor_name": "Admin",
+            "actor_zone_id": "some-other-basin",
+        },
+    )
+    assert admin.status_code == 200
+
+    allowed = client.patch(
+        f"/api/pois/{target['id']}/review",
+        json={
+            "status": "resolved",
+            "actor_role": "rescue_unit",
+            "actor_name": "Rescue Alpha",
+            "actor_zone_id": target["risk_zone_id"],
+        },
+    )
+    assert allowed.status_code == 200

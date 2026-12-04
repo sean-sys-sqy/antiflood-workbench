@@ -1,0 +1,36 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "community_id": "example-comm-01",
+        "name_en": "Example Lowland Residential Block",
+        "name_zh": "示例低洼住宅小区",
+        "district_en": "Central District",
+        "district_zh": "中心城区",
+        "zone_id": "example-lowland-01",
+        "households": 1200,
+        "population": 3360,
+        "elderly_ratio": 0.22,
+        "basement_garages": 3,
+        "elevation_m": 18.5,
+        "hand_m": 0.9,
+        "twi_index": 0.85,
+        "impervious_pct": 88
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [-0.02, -0.02],
+            [0.02, -0.02],
+            [0.02, 0.02],
+            [-0.02, 0.02],
+            [-0.02, -0.02]
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "cell_id": "example-wp-01",
+        "zone_id": "example-lowland-01",
+        "pop_count": 3600,
+        "pop_density_km2": 14000,
+        "vulnerable_pop": 780,
+        "hand_m": 0.9,
+        "twi_index": 0.85,
+        "impervious_pct": 88
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [-0.025, -0.025],
+            [0.025, -0.025],
+            [0.025, 0.025],
+            [-0.025, 0.025],
+            [-0.025, -0.025]
+          ]
+        ]
+      }
+    }
+  ]
+}

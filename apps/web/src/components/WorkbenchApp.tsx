@@ -36,6 +36,7 @@ import {
   Sun,
   ThumbsUp,
   Truck,
+  Upload,
   X,
   XCircle,
 } from "lucide-react";
@@ -59,6 +60,9 @@ import type {
   AuditLogItem,
   CityConfigResponse,
   DailyForecastItem,
+  EarthImpactResponse,
+  EarthLayersResponse,
+  GeeSyncResponse,
   HazardPOI,
   POIStatus,
   ResidentAdvisory,
@@ -73,6 +77,14 @@ import { RoleGate, type UserTier } from "./RoleGate";
 type ModuleKey = "incidents" | "announcements" | "ibf" | "visrisk" | "settings";
 type IbFTabKey = "existing" | "exposed" | "impacted";
 type WorkbenchRole = "field_verifier" | "rescue_unit" | "command_admin";
+
+const TIER_HEX: Record<string, string> = {
+  very_high: "#b91c1c",
+  high: "#c2410c",
+  medium: "#a16207",
+  low: "#4d7c0f",
+  very_low: "#1d4ed8",
+};
 
 const STATUS_DOT: Record<POIStatus, string> = {
   pending_review: "#e5a93c",
@@ -187,6 +199,7 @@ export function WorkbenchApp() {
     model: "deepseek-chat",
     api_key: "",
     supports_vision: false,
+    privacy_blur_enabled: true,
   });
   const [savingAi, setSavingAi] = useState(false);
   const [testingAi, setTestingAi] = useState(false);
@@ -195,6 +208,14 @@ export function WorkbenchApp() {
   const [sseConnected, setSseConnected] = useState(false);
   const [offlineQueueCount, setOfflineQueueCount] = useState(0);
   const [syncingOffline, setSyncingOffline] = useState(false);
+  const [earthLayers, setEarthLayers] = useState<EarthLayersResponse | null>(null);
+  const [earthImpact, setEarthImpact] = useState<EarthImpactResponse | null>(null);
+  const [showCommunities, setShowCommunities] = useState(false);
+  const [showPopGrid, setShowPopGrid] = useState(false);
+  const [selectedCommunityId, setSelectedCommunityId] = useState<string | null>(null);
+  const [geofenceZoneId, setGeofenceZoneId] = useState("");
+  const [geeSyncing, setGeeSyncing] = useState(false);
+  const [geeReport, setGeeReport] = useState<GeeSyncResponse | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -217,12 +238,14 @@ export function WorkbenchApp() {
       setAuditLogs(logs);
       setAdvisories(advList);
       setAiSettings(aiCfg);
+      api.getEarthLayers().then(setEarthLayers).catch(() => {});
       setAiForm({
         provider: aiCfg.provider,
         base_url: aiCfg.base_url,
         model: aiCfg.model,
         api_key: "",
         supports_vision: aiCfg.supports_vision,
+        privacy_blur_enabled: aiCfg.privacy_blur_enabled ?? true,
       });
       setPickedCoords((prev) =>
         prev || {
@@ -301,6 +324,7 @@ export function WorkbenchApp() {
       "sos_alert",
       "advisory_created",
       "demo_reset",
+      "earth_updated",
     ];
     for (const evtName of eventTypes) {
       es.addEventListener(evtName, scheduleRefresh);
@@ -311,6 +335,74 @@ export function WorkbenchApp() {
       es.close();
     };
   }, [loadAll]);
+
+  const poiSignature = useMemo(
+    () => pois.map((p) => `${p.id}:${p.status}`).join("|"),
+    [pois]
+  );
+  const rainMmNow = weather?.rain_mm ?? weather?.current_precipitation_mm ?? 0;
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .getEarthImpact(returnPeriodYears, Math.round(rainMmNow * 10) / 10)
+      .then((res) => {
+        if (!cancelled) setEarthImpact(res);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [returnPeriodYears, rainMmNow, poiSignature, earthLayers]);
+
+  useEffect(() => {
+    if (activeModule === "ibf" || activeModule === "visrisk") {
+      setShowCommunities(true);
+    }
+  }, [activeModule]);
+
+  const selectedCommunity = useMemo(
+    () =>
+      earthImpact?.communities.find((c) => c.community_id === selectedCommunityId) ??
+      null,
+    [earthImpact, selectedCommunityId]
+  );
+
+  const handleImportCommunities = async (file: File | null) => {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      await api.importCommunities(text);
+      showToast(t.v021.importedToast);
+      setShowCommunities(true);
+    } catch (err) {
+      showToast(
+        `${t.v021.importFailedToast}: ${err instanceof Error ? err.message : ""}`
+      );
+    }
+  };
+
+  const handleResetCommunities = async () => {
+    try {
+      await api.resetCommunities();
+      showToast(t.v021.resetToast);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Reset failed");
+    }
+  };
+
+  const handleGeeSync = async () => {
+    setGeeSyncing(true);
+    try {
+      const rep = await api.runGeeSync();
+      setGeeReport(rep);
+      showToast(t.v021.geeSyncedToast);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Sync failed");
+    } finally {
+      setGeeSyncing(false);
+    }
+  };
 
   const handleSelectTier = useCallback((tier: UserTier) => {
     setActiveTier(tier);
@@ -480,6 +572,8 @@ export function WorkbenchApp() {
         note: overrideNote ?? moderatorNoteInput,
         auto_broadcast: true,
         expected_version: poi.version,
+        actor_zone_id:
+          role !== "command_admin" && geofenceZoneId ? geofenceZoneId : undefined,
       });
       setPois((prev) => prev.map((p) => (p.id === poi.id ? updated : p)));
       setModeratorNoteInput("");
@@ -500,6 +594,10 @@ export function WorkbenchApp() {
       if (err instanceof ApiError && err.status === 409) {
         showToast(t.v02.conflict409Toast);
         await loadAll();
+        return;
+      }
+      if (err instanceof ApiError && err.status === 403) {
+        showToast(t.v021.geofenceBlocked);
         return;
       }
       showToast(err instanceof Error ? err.message : "Update failed");
@@ -658,6 +756,7 @@ export function WorkbenchApp() {
         model: aiForm.model,
         api_key: aiForm.api_key ? aiForm.api_key : undefined,
         supports_vision: aiForm.supports_vision,
+        privacy_blur_enabled: aiForm.privacy_blur_enabled,
       });
       setAiSettings(updated);
       setAiForm((prev) => ({ ...prev, api_key: "" }));
@@ -1526,6 +1625,31 @@ export function WorkbenchApp() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {!isGov && (
+            <select
+              aria-label={t.v021.geofenceLabel}
+              value={geofenceZoneId}
+              onChange={(e) => setGeofenceZoneId(e.target.value)}
+              className="hidden max-w-[190px] rounded-lg bg-white/15 px-2 py-1 text-xs font-semibold text-white focus:outline-none md:block"
+            >
+              <option value="" className="text-slate-900">
+                {t.v021.geofenceLabel}: {t.v021.geofenceAll}
+              </option>
+              {cityConfig.risk_zones.features.map((f) => {
+                const zid = String(f.properties?.zone_id || "");
+                const zname =
+                  lang === "zh"
+                    ? String(f.properties?.name_zh || f.properties?.name_en)
+                    : String(f.properties?.name_en || f.properties?.name_zh);
+                return (
+                  <option key={zid} value={zid} className="text-slate-900">
+                    {zname}
+                  </option>
+                );
+              })}
+            </select>
+            )}
+
             <span className="hidden items-center gap-1.5 rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold text-white md:flex">
               <span
                 className={`h-2 w-2 rounded-full ${
@@ -1875,7 +1999,79 @@ export function WorkbenchApp() {
               setPickingMode(false);
               setReportOpen(true);
             }}
+            communitiesGeoJson={
+              earthImpact?.communities_geojson ?? earthLayers?.communities_geojson ?? null
+            }
+            populationGridGeoJson={
+              earthImpact?.population_grid_geojson ??
+              earthLayers?.population_grid_geojson ??
+              null
+            }
+            showCommunities={showCommunities}
+            showPopGrid={showPopGrid}
+            onSelectCommunity={setSelectedCommunityId}
           />
+
+          {selectedCommunity && (
+            <div className="pointer-events-auto absolute bottom-24 left-3 z-30 w-[300px] rounded-xl border border-slate-200 bg-white p-3.5 text-slate-900 shadow-2xl">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                    {t.v021.communityCardTitle}
+                  </div>
+                  <div className="mt-0.5 text-sm font-bold leading-snug">
+                    {lang === "zh" ? selectedCommunity.name_zh : selectedCommunity.name_en}
+                  </div>
+                  <div className="text-[11px] text-slate-600">
+                    {lang === "zh"
+                      ? selectedCommunity.district_zh
+                      : selectedCommunity.district_en}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-label={t.v021.close}
+                  onClick={() => setSelectedCommunityId(null)}
+                  className="rounded p-1 text-slate-500 hover:bg-slate-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="mt-2 flex items-center justify-between">
+                <span
+                  className="rounded px-2 py-0.5 text-[11px] font-bold text-white"
+                  style={{ backgroundColor: TIER_HEX[selectedCommunity.risk_tier] }}
+                >
+                  {t.riskTiers[selectedCommunity.risk_tier]}
+                </span>
+                <span className="font-mono text-xs font-bold tabular-nums">
+                  {t.v021.riskScore} {selectedCommunity.risk_score.toFixed(1)} ·{" "}
+                  {selectedCommunity.estimated_depth_cm} cm
+                </span>
+              </div>
+              <dl className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
+                {(
+                  [
+                    [t.v021.households, selectedCommunity.households.toLocaleString()],
+                    [t.v021.population, selectedCommunity.population.toLocaleString()],
+                    [
+                      t.v021.elderlyShare,
+                      `${Math.round(selectedCommunity.elderly_ratio * 100)}%`,
+                    ],
+                    [t.v021.basementGarages, String(selectedCommunity.basement_garages)],
+                    [t.v021.hand, `${selectedCommunity.hand_m.toFixed(1)} m`],
+                    [t.v021.twi, selectedCommunity.twi_index.toFixed(2)],
+                    [t.v021.impervious, `${selectedCommunity.impervious_pct}%`],
+                  ] as const
+                ).map(([label, value]) => (
+                  <div key={label} className="flex items-center justify-between gap-2">
+                    <dt className="text-slate-600">{label}</dt>
+                    <dd className="font-mono font-bold tabular-nums text-slate-900">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
 
           {/* Picking Mode Banner */}
           {pickingMode && (
@@ -1912,6 +2108,30 @@ export function WorkbenchApp() {
                 >
                   <Layers className="h-3.5 w-3.5" />
                   <span>{t.ibf.riskLayerToggle}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={showCommunities}
+                  onClick={() => setShowCommunities((v) => !v)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
+                    showCommunities
+                      ? "bg-slate-900 text-white"
+                      : "text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  {t.v021.communitiesLayer}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={showPopGrid}
+                  onClick={() => setShowPopGrid((v) => !v)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-semibold ${
+                    showPopGrid
+                      ? "bg-slate-900 text-white"
+                      : "text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  {t.v021.popGridLayer}
                 </button>
                 <div className="h-4 w-px bg-slate-200" />
                 <button
@@ -2251,6 +2471,13 @@ export function WorkbenchApp() {
                               {t.v02.hardDepthMismatch}
                             </span>
                           )}
+                          {Boolean(
+                            selectedPoi.verification.forensics?.privacy_sanitized
+                          ) && (
+                            <span className="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
+                              {t.v021.privacyBadge}
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -2505,7 +2732,7 @@ export function WorkbenchApp() {
                           <div
                             className={`font-mono text-2xl font-bold tabular-nums ${brandAccentText}`}
                           >
-                            {totalExposedHouseholds.toLocaleString()}
+                            {(earthImpact?.totals.exposed_households ?? totalExposedHouseholds).toLocaleString()}
                           </div>
                           <div className="space-y-1 border-t border-slate-200 pt-2 text-[11px] text-slate-700">
                             {cityConfig.risk_zones.features.slice(0, 3).map((feat) => {
@@ -2658,6 +2885,26 @@ export function WorkbenchApp() {
                     >
                       <Layers className="h-3.5 w-3.5" />
                       <span>{t.ibf.riskLayerToggle}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={showCommunities}
+                      onClick={() => setShowCommunities((v) => !v)}
+                      className={`text-[11px] font-bold ${
+                        showCommunities ? brandAccentText : "text-slate-500"
+                      }`}
+                    >
+                      {t.v021.communitiesLayer}
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={showPopGrid}
+                      onClick={() => setShowPopGrid((v) => !v)}
+                      className={`text-[11px] font-bold ${
+                        showPopGrid ? brandAccentText : "text-slate-500"
+                      }`}
+                    >
+                      {t.v021.popGridLayer}
                     </button>
                     <span className="font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
                       {Math.round(riskOpacity * 100)}%
@@ -2848,6 +3095,76 @@ export function WorkbenchApp() {
                     </span>
                   </div>
                 </div>
+
+                {earthImpact && (
+                  <div className="rounded-xl bg-white p-3.5 shadow-xs">
+                    <div className="text-xs font-bold text-slate-900">
+                      {t.v021.exposedPopulation}
+                    </div>
+                    <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#c82333]">
+                      {earthImpact.totals.exposed_population.toLocaleString()}
+                    </div>
+                    <div className="mt-1.5 grid grid-cols-3 gap-2 text-[11px]">
+                      <div>
+                        <div className="text-slate-600">{t.v021.households}</div>
+                        <div className="font-mono font-bold tabular-nums text-slate-900">
+                          {earthImpact.totals.exposed_households.toLocaleString()}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-600">{t.v021.exposedElderly}</div>
+                        <div className="font-mono font-bold tabular-nums text-slate-900">
+                          {earthImpact.totals.vulnerable_elderly_pop.toLocaleString()}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-600">{t.v021.exposedGarages}</div>
+                        <div className="font-mono font-bold tabular-nums text-slate-900">
+                          {earthImpact.totals.basement_garages_at_risk}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="mt-3 border-t border-slate-200 pt-2 text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                      {t.v021.topExposed}
+                    </div>
+                    <div className="mt-1 space-y-0.5">
+                      {earthImpact.communities.slice(0, 4).map((c) => (
+                        <button
+                          key={c.community_id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedCommunityId(c.community_id);
+                            setShowCommunities(true);
+                          }}
+                          className="flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left text-xs hover:bg-slate-100"
+                        >
+                          <span className="truncate font-medium text-slate-800">
+                            {lang === "zh" ? c.name_zh : c.name_en}
+                          </span>
+                          <span
+                            className="shrink-0 font-mono font-bold tabular-nums"
+                            style={{ color: TIER_HEX[c.risk_tier] }}
+                          >
+                            {c.risk_score.toFixed(1)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                    <label className="mt-2.5 flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 py-1.5 text-[11px] font-bold text-slate-800 hover:bg-slate-100">
+                      <Upload className="h-3 w-3" />
+                      <span>{t.v021.importGeojson}</span>
+                      <input
+                        type="file"
+                        accept=".geojson,.json,application/geo+json,application/json"
+                        className="hidden"
+                        onChange={(e) => {
+                          void handleImportCommunities(e.target.files?.[0] ?? null);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                  </div>
+                )}
 
                 {activeStory && (
                   <div className="rounded-xl bg-white p-3.5 shadow-xs">
@@ -3327,6 +3644,21 @@ export function WorkbenchApp() {
                         <span>{t.settings.visionLabel}</span>
                       </label>
 
+                      <label className="flex items-center gap-2 text-xs font-medium text-slate-800">
+                        <input
+                          type="checkbox"
+                          checked={aiForm.privacy_blur_enabled}
+                          onChange={(e) =>
+                            setAiForm((p) => ({
+                              ...p,
+                              privacy_blur_enabled: e.target.checked,
+                            }))
+                          }
+                          className="h-4 w-4 accent-[#164e87]"
+                        />
+                        <span>{t.v021.privacyBlurLabel}</span>
+                      </label>
+
                       <div className="flex flex-wrap gap-3 pt-1">
                         <button
                           type="submit"
@@ -3373,6 +3705,71 @@ export function WorkbenchApp() {
                 </section>
 
                 <div className="space-y-5">
+                  <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                    <h2 className="text-base font-bold text-slate-900">
+                      {t.v021.earthTitle}
+                    </h2>
+                    <p className="mt-1 text-xs text-slate-600">{t.v021.earthDesc}</p>
+                    <dl className="mt-3 grid grid-cols-3 gap-3 text-xs">
+                      <div className="rounded-xl bg-slate-50 p-3">
+                        <dt className="text-slate-600">{t.v021.communitiesCount}</dt>
+                        <dd className="mt-1 font-mono font-bold tabular-nums text-slate-900">
+                          {earthLayers?.communities_count ?? 0}
+                        </dd>
+                      </div>
+                      <div className="rounded-xl bg-slate-50 p-3">
+                        <dt className="text-slate-600">{t.v021.popGridCount}</dt>
+                        <dd className="mt-1 font-mono font-bold tabular-nums text-slate-900">
+                          {earthLayers?.pop_grid_cells ?? 0}
+                        </dd>
+                      </div>
+                      <div className="rounded-xl bg-slate-50 p-3">
+                        <dt className="text-slate-600">{t.v021.dataSource}</dt>
+                        <dd className="mt-1 font-semibold text-slate-900">
+                          {earthLayers?.data_source === "municipal_override"
+                            ? t.v021.sourceOverride
+                            : t.v021.sourceProfile}
+                        </dd>
+                      </div>
+                    </dl>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={geeSyncing}
+                        onClick={() => void handleGeeSync()}
+                        className="rounded-lg bg-[#164e87] px-3 py-2 text-xs font-bold text-white hover:brightness-110 disabled:opacity-60"
+                      >
+                        {geeSyncing ? t.v021.geeSyncingBtn : t.v021.geeSyncBtn}
+                      </button>
+                      <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-100">
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>{t.v021.importGeojson}</span>
+                        <input
+                          type="file"
+                          accept=".geojson,.json,application/geo+json,application/json"
+                          className="hidden"
+                          onChange={(e) => {
+                            void handleImportCommunities(e.target.files?.[0] ?? null);
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => void handleResetCommunities()}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50"
+                      >
+                        {t.v021.resetDefault}
+                      </button>
+                    </div>
+                    {geeReport && (
+                      <div className="mt-3 rounded-xl bg-slate-50 p-3 text-[11px] text-slate-700">
+                        <div className="font-bold text-slate-900">{geeReport.mode}</div>
+                        <div className="mt-0.5">{geeReport.note}</div>
+                      </div>
+                    )}
+                  </section>
+
                   <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                     <h2 className="text-base font-bold text-slate-900">
                       {t.settings.languageTitle}

@@ -1,0 +1,347 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "cell_id": "wp-nanhu-01",
+        "zone_id": "wh-nanhu-core",
+        "pop_count": 4820,
+        "pop_density_km2": 18400,
+        "vulnerable_pop": 1160,
+        "hand_m": 0.6,
+        "twi_index": 0.94,
+        "impervious_pct": 90
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [[114.334, 30.500], [114.346, 30.500], [114.346, 30.510], [114.334, 30.510], [114.334, 30.500]]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "cell_id": "wp-nanhu-02",
+        "zone_id": "wh-nanhu",
+        "pop_count": 4350,
+        "pop_density_km2": 16600,
+        "vulnerable_pop": 870,
+        "hand_m": 0.9,
+        "twi_index": 0.91,
+        "impervious_pct": 87
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [[114.346, 30.500], [114.358, 30.500], [114.358, 30.510], [114.346, 30.510], [114.346, 30.500]]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "cell_id": "wp-nanhu-03",
+        "zone_id": "wh-nanhu",
+        "pop_count": 3910,
+        "pop_density_km2": 14900,
+        "vulnerable_pop": 820,
+        "hand_m": 1.0,
+        "twi_index": 0.89,
+        "impervious_pct": 85
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [[114.358, 30.490], [114.370, 30.490], [114.370, 30.500], [114.358, 30.500], [114.358, 30.490]]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "cell_id": "wp-nanhu-04",
+        "zone_id": "wh-nanhu",
+        "pop_count": 3480,
+        "pop_density_km2": 13300,
+        "vulnerable_pop": 790,
+        "hand_m": 1.2,
+        "twi_index": 0.86,
+        "impervious_pct": 83
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [[114.322, 30.510], [114.334, 30.510], [114.334, 30.520], [114.322, 30.520], [114.322, 30.510]]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "cell_id": "wp-hankou-01",
+        "zone_id": "wh-hankou-river",
+        "pop_count": 5640,
+        "pop_density_km2": 21500,
+        "vulnerable_pop": 1690,
+        "hand_m": 0.8,
+        "twi_index": 0.87,
+        "impervious_pct": 95
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [[114.268, 30.578], [114.280, 30.578], [114.280, 30.588], [114.268, 30.588], [114.268, 30.578]]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "cell_id": "wp-hankou-02",
+        "zone_id": "wh-hankou-river",
+        "pop_count": 5120,
+        "pop_density_km2": 19500,
+        "vulnerable_pop": 1430,
+        "hand_m": 1.0,
+        "twi_index": 0.85,
+        "impervious_pct": 93
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [[114.280, 30.578], [114.292, 30.578], [114.292, 30.588], [114.280, 30.588], [114.280, 30.578]]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "cell_id": "wp-hankou-03",
+        "zone_id": "wh-hankou-river",
+        "pop_count": 4690,
+        "pop_density_km2": 17900,
+        "vulnerable_pop": 1180,
+        "hand_m": 1.3,
+        "twi_index": 0.83,
+        "impervious_pct": 91
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [[114.292, 30.588], [114.304, 30.588], [114.304, 30.598], [114.292, 30.598], [114.292, 30.588]]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "cell_id": "wp-hankou-04",
+        "zone_id": "wh-hankou-river",
+        "pop_count": 4180,
+        "pop_density_km2": 15950,
+        "vulnerable_pop": 990,
+        "hand_m": 1.5,
+        "twi_index": 0.81,
+        "impervious_pct": 89
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [[114.280, 30.588], [114.292, 30.588], [114.292, 30.598], [114.280, 30.598], [114.280, 30.588]]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "cell_id": "wp-guanggu-01",
+        "zone_id": "wh-guanggu",
+        "pop_count": 4480,
+        "pop_density_km2": 17100,
+        "vulnerable_pop": 540,
+        "hand_m": 1.7,
+        "twi_index": 0.78,
+        "impervious_pct": 92
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [[114.400, 30.492], [114.412, 30.492], [114.412, 30.502], [114.400, 30.502], [114.400, 30.492]]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "cell_id": "wp-guanggu-02",
+        "zone_id": "wh-guanggu",
+        "pop_count": 3890,
+        "pop_density_km2": 14850,
+        "vulnerable_pop": 470,
+        "hand_m": 1.9,
+        "twi_index": 0.76,
+        "impervious_pct": 90
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [[114.412, 30.492], [114.424, 30.492], [114.424, 30.502], [114.412, 30.502], [114.412, 30.492]]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "cell_id": "wp-shahu-01",
+        "zone_id": "wh-shahu",
+        "pop_count": 3720,
+        "pop_density_km2": 14200,
+        "vulnerable_pop": 780,
+        "hand_m": 2.1,
+        "twi_index": 0.75,
+        "impervious_pct": 82
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [[114.336, 30.564], [114.348, 30.564], [114.348, 30.574], [114.336, 30.574], [114.336, 30.564]]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "cell_id": "wp-shahu-02",
+        "zone_id": "wh-shahu",
+        "pop_count": 3290,
+        "pop_density_km2": 12550,
+        "vulnerable_pop": 690,
+        "hand_m": 2.3,
+        "twi_index": 0.73,
+        "impervious_pct": 80
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [[114.348, 30.564], [114.360, 30.564], [114.360, 30.574], [114.348, 30.574], [114.348, 30.564]]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "cell_id": "wp-sixin-01",
+        "zone_id": "wh-sixin",
+        "pop_count": 2980,
+        "pop_density_km2": 11370,
+        "vulnerable_pop": 480,
+        "hand_m": 2.8,
+        "twi_index": 0.72,
+        "impervious_pct": 74
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [[114.218, 30.524], [114.230, 30.524], [114.230, 30.534], [114.218, 30.534], [114.218, 30.524]]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "cell_id": "wp-sixin-02",
+        "zone_id": "wh-sixin",
+        "pop_count": 2740,
+        "pop_density_km2": 10450,
+        "vulnerable_pop": 440,
+        "hand_m": 3.1,
+        "twi_index": 0.70,
+        "impervious_pct": 71
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [[114.230, 30.524], [114.242, 30.524], [114.242, 30.534], [114.230, 30.534], [114.230, 30.524]]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "cell_id": "wp-tangxun-01",
+        "zone_id": "wh-tangxun",
+        "pop_count": 1820,
+        "pop_density_km2": 6950,
+        "vulnerable_pop": 260,
+        "hand_m": 5.4,
+        "twi_index": 0.61,
+        "impervious_pct": 58
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [[114.348, 30.450], [114.360, 30.450], [114.360, 30.460], [114.348, 30.460], [114.348, 30.450]]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "cell_id": "wp-tangxun-02",
+        "zone_id": "wh-tangxun",
+        "pop_count": 1540,
+        "pop_density_km2": 5880,
+        "vulnerable_pop": 210,
+        "hand_m": 6.1,
+        "twi_index": 0.58,
+        "impervious_pct": 54
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [[114.360, 30.450], [114.372, 30.450], [114.372, 30.460], [114.360, 30.460], [114.360, 30.450]]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "cell_id": "wp-eastlake-01",
+        "zone_id": "wh-eastlake-highland",
+        "pop_count": 1120,
+        "pop_density_km2": 4270,
+        "vulnerable_pop": 250,
+        "hand_m": 10.6,
+        "twi_index": 0.42,
+        "impervious_pct": 46
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [[114.394, 30.542], [114.406, 30.542], [114.406, 30.552], [114.394, 30.552], [114.394, 30.542]]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "cell_id": "wp-eastlake-02",
+        "zone_id": "wh-eastlake-highland",
+        "pop_count": 960,
+        "pop_density_km2": 3660,
+        "vulnerable_pop": 190,
+        "hand_m": 11.4,
+        "twi_index": 0.39,
+        "impervious_pct": 44
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [[114.406, 30.542], [114.418, 30.542], [114.418, 30.552], [114.406, 30.552], [114.406, 30.542]]
+        ]
+      }
+    }
+  ]
+}

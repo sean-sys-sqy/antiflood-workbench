@@ -26,6 +26,42 @@ class RiskZoneFeature:
     properties: dict[str, Any]
 
 
+@dataclass
+class CommunityFeature:
+    community_id: str
+    name_en: str
+    name_zh: str
+    district_en: str
+    district_zh: str
+    zone_id: str
+    households: int
+    population: int
+    elderly_ratio: float
+    basement_garages: int
+    elevation_m: float
+    hand_m: float
+    twi_index: float
+    impervious_pct: int
+    geometry: BaseGeometry
+
+
+@dataclass
+class PopGridCell:
+    cell_id: str
+    zone_id: str
+    pop_count: int
+    pop_density_km2: float
+    vulnerable_pop: int
+    hand_m: float
+    twi_index: float
+    impervious_pct: int
+    geometry: BaseGeometry
+
+
+def communities_override_path(profile_id: str) -> Path:
+    return settings.data_dir / "earth_overrides" / profile_id / "communities.geojson"
+
+
 class CityProfile:
     def __init__(self, profile_id: str, profiles_root: Path | None = None) -> None:
         root = profiles_root or (settings.repo_root / "config" / "city-profiles")
@@ -73,6 +109,76 @@ class CityProfile:
             )
         else:
             self.demo_seed = []
+
+        self._load_earth_layers()
+
+    def _load_earth_layers(self) -> None:
+        pid = str(self.config.get("id", self.profile_dir.name))
+        override = communities_override_path(pid)
+        self.communities_override_active = override.exists()
+        comm_path = override if override.exists() else self.profile_dir / "communities.geojson"
+        self.communities_geojson: dict[str, Any] = {"type": "FeatureCollection", "features": []}
+        if comm_path.exists():
+            try:
+                self.communities_geojson = json.loads(comm_path.read_text(encoding="utf-8"))
+            except Exception:
+                self.communities_override_active = False
+        self.communities: list[CommunityFeature] = []
+        for feat in self.communities_geojson.get("features", []):
+            p = feat.get("properties", {})
+            try:
+                self.communities.append(
+                    CommunityFeature(
+                        community_id=str(p.get("community_id", "unknown")),
+                        name_en=str(p.get("name_en", "Unnamed Community")),
+                        name_zh=str(p.get("name_zh", "未命名小区")),
+                        district_en=str(p.get("district_en", "")),
+                        district_zh=str(p.get("district_zh", "")),
+                        zone_id=str(p.get("zone_id", "")),
+                        households=int(p.get("households", 0)),
+                        population=int(p.get("population", 0)),
+                        elderly_ratio=float(p.get("elderly_ratio", 0.18)),
+                        basement_garages=int(p.get("basement_garages", 0)),
+                        elevation_m=float(p.get("elevation_m", 0.0)),
+                        hand_m=float(p.get("hand_m", 3.0)),
+                        twi_index=float(p.get("twi_index", 0.6)),
+                        impervious_pct=int(p.get("impervious_pct", 60)),
+                        geometry=shape(feat["geometry"]),
+                    )
+                )
+            except Exception:
+                continue
+
+        grid_path = self.profile_dir / "population-grid.geojson"
+        self.pop_grid_geojson: dict[str, Any] = {"type": "FeatureCollection", "features": []}
+        if grid_path.exists():
+            self.pop_grid_geojson = json.loads(grid_path.read_text(encoding="utf-8"))
+        self.pop_grid: list[PopGridCell] = []
+        for feat in self.pop_grid_geojson.get("features", []):
+            p = feat.get("properties", {})
+            try:
+                self.pop_grid.append(
+                    PopGridCell(
+                        cell_id=str(p.get("cell_id", "unknown")),
+                        zone_id=str(p.get("zone_id", "")),
+                        pop_count=int(p.get("pop_count", 0)),
+                        pop_density_km2=float(p.get("pop_density_km2", 0.0)),
+                        vulnerable_pop=int(p.get("vulnerable_pop", 0)),
+                        hand_m=float(p.get("hand_m", 3.0)),
+                        twi_index=float(p.get("twi_index", 0.6)),
+                        impervious_pct=int(p.get("impervious_pct", 60)),
+                        geometry=shape(feat["geometry"]),
+                    )
+                )
+            except Exception:
+                continue
+
+    def match_community(self, latitude: float, longitude: float) -> CommunityFeature | None:
+        point = Point(longitude, latitude)
+        for comm in self.communities:
+            if comm.geometry.covers(point):
+                return comm
+        return None
 
     @property
     def id(self) -> str:
@@ -124,6 +230,10 @@ class CityProfile:
 
 
 _active_profile: CityProfile | None = None
+
+
+def reload_city_profile() -> CityProfile:
+    return get_city_profile(reload=True)
 
 
 def get_city_profile(reload: bool = False) -> CityProfile:

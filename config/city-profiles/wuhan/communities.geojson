@@ -1,0 +1,315 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "community_id": "wh-comm-nanhu-yayuan",
+        "name_en": "Nanhu Yayuan Residential Quarter",
+        "name_zh": "南湖雅苑小区",
+        "district_en": "Hongshan District",
+        "district_zh": "洪山区",
+        "zone_id": "wh-nanhu-core",
+        "households": 1860,
+        "population": 5210,
+        "elderly_ratio": 0.24,
+        "basement_garages": 4,
+        "elevation_m": 20.8,
+        "hand_m": 0.6,
+        "twi_index": 0.94,
+        "impervious_pct": 89
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [114.337, 30.501],
+            [114.347, 30.501],
+            [114.347, 30.508],
+            [114.337, 30.508],
+            [114.337, 30.501]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "community_id": "wh-comm-jinxiu-nancheng",
+        "name_en": "Jinxiu Nancheng Courtyard",
+        "name_zh": "锦绣南城社区",
+        "district_en": "Hongshan District",
+        "district_zh": "洪山区",
+        "zone_id": "wh-nanhu",
+        "households": 2140,
+        "population": 5990,
+        "elderly_ratio": 0.19,
+        "basement_garages": 5,
+        "elevation_m": 21.4,
+        "hand_m": 0.9,
+        "twi_index": 0.91,
+        "impervious_pct": 86
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [114.354, 30.493],
+            [114.366, 30.493],
+            [114.366, 30.501],
+            [114.354, 30.501],
+            [114.354, 30.493]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "community_id": "wh-comm-luoshi-huayuan",
+        "name_en": "Luoshi South Garden Estate",
+        "name_zh": "珞狮南园小区",
+        "district_en": "Hongshan District",
+        "district_zh": "洪山区",
+        "zone_id": "wh-nanhu",
+        "households": 1480,
+        "population": 4140,
+        "elderly_ratio": 0.27,
+        "basement_garages": 3,
+        "elevation_m": 21.1,
+        "hand_m": 1.1,
+        "twi_index": 0.88,
+        "impervious_pct": 84
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [114.324, 30.507],
+            [114.334, 30.507],
+            [114.334, 30.515],
+            [114.324, 30.515],
+            [114.324, 30.507]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "community_id": "wh-comm-jianghan-li",
+        "name_en": "Jianghan Courtyard Historic Lane",
+        "name_zh": "江汉里老旧片区",
+        "district_en": "Jianghan District",
+        "district_zh": "江汉区",
+        "zone_id": "wh-hankou-river",
+        "households": 1620,
+        "population": 4380,
+        "elderly_ratio": 0.32,
+        "basement_garages": 2,
+        "elevation_m": 20.5,
+        "hand_m": 0.8,
+        "twi_index": 0.87,
+        "impervious_pct": 94
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [114.274, 30.580],
+            [114.286, 30.580],
+            [114.286, 30.589],
+            [114.274, 30.589],
+            [114.274, 30.580]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "community_id": "wh-comm-yongqing-wan",
+        "name_en": "Yongqing Riverside Mansions",
+        "name_zh": "永清滨江苑",
+        "district_en": "Jiang'an District",
+        "district_zh": "江岸区",
+        "zone_id": "wh-hankou-river",
+        "households": 1920,
+        "population": 5180,
+        "elderly_ratio": 0.25,
+        "basement_garages": 4,
+        "elevation_m": 21.8,
+        "hand_m": 1.3,
+        "twi_index": 0.83,
+        "impervious_pct": 91
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [114.294, 30.593],
+            [114.306, 30.593],
+            [114.306, 30.602],
+            [114.294, 30.602],
+            [114.294, 30.593]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "community_id": "wh-comm-guanshan-keji",
+        "name_en": "Guanshan Optics Commons",
+        "name_zh": "关山光谷天地社区",
+        "district_en": "East Lake High-Tech",
+        "district_zh": "东湖高新区",
+        "zone_id": "wh-guanggu",
+        "households": 2380,
+        "population": 6420,
+        "elderly_ratio": 0.11,
+        "basement_garages": 6,
+        "elevation_m": 25.4,
+        "hand_m": 1.7,
+        "twi_index": 0.78,
+        "impervious_pct": 92
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [114.404, 30.495],
+            [114.416, 30.495],
+            [114.416, 30.504],
+            [114.404, 30.504],
+            [114.404, 30.495]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "community_id": "wh-comm-shahu-gongguan",
+        "name_en": "Shahu Lakefront Residence",
+        "name_zh": "沙湖公馆小区",
+        "district_en": "Wuchang District",
+        "district_zh": "武昌区",
+        "zone_id": "wh-shahu",
+        "households": 1540,
+        "population": 4160,
+        "elderly_ratio": 0.21,
+        "basement_garages": 3,
+        "elevation_m": 22.9,
+        "hand_m": 2.1,
+        "twi_index": 0.75,
+        "impervious_pct": 81
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [114.339, 30.566],
+            [114.351, 30.566],
+            [114.351, 30.575],
+            [114.339, 30.575],
+            [114.339, 30.566]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "community_id": "wh-comm-sixin-xincheng",
+        "name_en": "Sixin Ecological Residence",
+        "name_zh": "四新生态新城社区",
+        "district_en": "Hanyang District",
+        "district_zh": "汉阳区",
+        "zone_id": "wh-sixin",
+        "households": 1750,
+        "population": 4720,
+        "elderly_ratio": 0.16,
+        "basement_garages": 4,
+        "elevation_m": 23.6,
+        "hand_m": 2.8,
+        "twi_index": 0.72,
+        "impervious_pct": 74
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [114.225, 30.526],
+            [114.238, 30.526],
+            [114.238, 30.535],
+            [114.225, 30.535],
+            [114.225, 30.526]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "community_id": "wh-comm-tangxun-banyuan",
+        "name_en": "Tangxun Lakeside Villas",
+        "name_zh": "汤逊湖畔小区",
+        "district_en": "Jiangxia District",
+        "district_zh": "江夏区",
+        "zone_id": "wh-tangxun",
+        "households": 980,
+        "population": 2650,
+        "elderly_ratio": 0.14,
+        "basement_garages": 2,
+        "elevation_m": 28.2,
+        "hand_m": 5.4,
+        "twi_index": 0.61,
+        "impervious_pct": 58
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [114.352, 30.451],
+            [114.364, 30.451],
+            [114.364, 30.460],
+            [114.352, 30.460],
+            [114.352, 30.451]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "community_id": "wh-comm-donghu-gaodi",
+        "name_en": "East Lake Ridge Campus Village",
+        "name_zh": "东湖高地家属院",
+        "district_en": "Wuchang District",
+        "district_zh": "武昌区",
+        "zone_id": "wh-eastlake-highland",
+        "households": 640,
+        "population": 1660,
+        "elderly_ratio": 0.22,
+        "basement_garages": 1,
+        "elevation_m": 36.8,
+        "hand_m": 10.6,
+        "twi_index": 0.42,
+        "impervious_pct": 46
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [114.398, 30.545],
+            [114.410, 30.545],
+            [114.410, 30.554],
+            [114.398, 30.554],
+            [114.398, 30.545]
+          ]
+        ]
+      }
+    }
+  ]
+}

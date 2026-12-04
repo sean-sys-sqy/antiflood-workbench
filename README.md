@@ -120,15 +120,17 @@ antiflood-workbench/
   - Citizen flood reporting (photo + geolocation), mutual-exclusion corroboration (`POIVote`), body-height/proximity AI safety guidance
   - Pluggable AI Triage Gateway (DeepSeek demo default + OpenAI / Gemini / Qwen / Ollama / Rule-Only)
   - Field Verifier vs. Rescue Unit work-order partition + Governance AI Bilingual Announcement Studio (`POST /api/advisories/draft`)
-- **v0.2.0 — Closed-Loop Hardening & Real-Time Collaboration** *(Current)*
+- **v0.2.0 — Closed-Loop Hardening & Real-Time Collaboration**
   - Spatial-temporal clustering (100m & 2h) with parent `HazardPOI` (`report_count`, `version`) 1:N `CitizenReport` records
   - Dual-track `Standard Flood` vs. `SOS Emergency Rescue` (`P100` priority, masked phone `138****5678`, strict public suppression, auto-wipe on resolution)
   - Optimistic concurrency locking (`expected_version` -> `409 Conflict`) + rescue `Release to Pool` + receded quorum auto-resolution + device sliding-window rate limiting
   - Live **SSE** (`/api/events`) cross-tier synchronization, **Hard Evidence vs. Advisory Signals** AI card separation, client photo compression, and `localStorage` offline submission queue
-- **v0.3 — Sovereign VLM & Earth Intelligence (GEE)**
-  - Local Ollama/vLLM multimodal pipelines + privacy face/plate blurring
-  - GEE pre-disaster TWI/HAND flood-susceptibility basemaps, gridded population exposure rasters, and residential polygon features
-  - Full RBAC + PostGIS Geo-Fence polygon isolation & offline PMTiles vector bundles
+- **v0.2.1 — Earth Intelligence, Privacy & Geo-Fence** *(Current)*
+  - Community polygons + gridded population + HAND/TWI terrain drive dynamic exposure (`/api/earth/impact`) across return periods, live rain and active incidents; runtime municipal GeoJSON import/reset; optional live GEE worker
+  - Local photo privacy pipeline (EXIF/GPS strip + face/plate blur) with evidence badge
+  - Basin geo-fence scope for Field Verifier / Rescue Unit actions (`403` outside scope)
+- **v0.3 — Sovereign VLM & Production Hardening**
+  - Local Ollama/vLLM multimodal pipelines, full RBAC/auth, PostGIS, offline PMTiles bundles
 
 ---
 

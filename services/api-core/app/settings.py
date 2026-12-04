@@ -82,6 +82,8 @@ class Settings(BaseSettings):
     ai_supports_vision: bool = False
 
     gee_enabled: bool = False
+    gee_project_id: str = ""
+    privacy_blur_enabled: bool = True
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     @property
@@ -125,6 +127,7 @@ class RuntimeAIConfig(BaseModel):
     model: str
     api_key: str
     supports_vision: bool
+    privacy_blur_enabled: bool = True
 
 
 settings = Settings()
@@ -138,6 +141,7 @@ def load_runtime_ai_config() -> RuntimeAIConfig:
         model=settings.ai_model,
         api_key=settings.ai_api_key,
         supports_vision=settings.ai_supports_vision,
+        privacy_blur_enabled=settings.privacy_blur_enabled,
     )
     runtime_file = settings.runtime_ai_file
     if runtime_file.exists():
@@ -149,6 +153,9 @@ def load_runtime_ai_config() -> RuntimeAIConfig:
                 model=payload.get("model", base.model),
                 api_key=payload.get("api_key", base.api_key),
                 supports_vision=bool(payload.get("supports_vision", base.supports_vision)),
+                privacy_blur_enabled=bool(
+                    payload.get("privacy_blur_enabled", base.privacy_blur_enabled)
+                ),
             )
         except Exception:
             return base
@@ -162,6 +169,7 @@ def save_runtime_ai_config(
     model: str,
     api_key: str | None,
     supports_vision: bool,
+    privacy_blur_enabled: bool | None = None,
 ) -> RuntimeAIConfig:
     """Persist runtime AI settings locally without touching tracked git files."""
     current = load_runtime_ai_config()
@@ -172,6 +180,11 @@ def save_runtime_ai_config(
         model=model.strip(),
         api_key=effective_key.strip(),
         supports_vision=supports_vision,
+        privacy_blur_enabled=(
+            current.privacy_blur_enabled
+            if privacy_blur_enabled is None
+            else privacy_blur_enabled
+        ),
     )
     settings.runtime_ai_file.write_text(
         json.dumps(config.model_dump(), indent=2),

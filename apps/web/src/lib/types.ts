@@ -214,6 +214,7 @@ export interface AISettings {
   supports_vision: boolean;
   api_key_configured: boolean;
   api_key_masked: string;
+  privacy_blur_enabled?: boolean;
   presets: Record<string, AIProviderPreset>;
 }
 
@@ -266,4 +267,79 @@ export interface AdvisoryDraftResponse {
   provider: string;
   model: string;
   fallback_reason: string | null;
+}
+
+export type EarthRiskTier =
+  | "very_high"
+  | "high"
+  | "medium"
+  | "low"
+  | "very_low";
+
+export interface CommunityImpactItem {
+  community_id: string;
+  name_en: string;
+  name_zh: string;
+  district_en: string;
+  district_zh: string;
+  zone_id: string;
+  households: number;
+  population: number;
+  elderly_ratio: number;
+  elderly_population: number;
+  basement_garages: number;
+  elevation_m: number;
+  hand_m: number;
+  twi_index: number;
+  impervious_pct: number;
+  active_poi_count: number;
+  risk_score: number;
+  risk_tier: EarthRiskTier;
+  estimated_depth_cm: number;
+  exposed: boolean;
+}
+
+export interface EarthLayersResponse {
+  communities_count: number;
+  pop_grid_cells: number;
+  total_population: number;
+  total_grid_population: number;
+  data_source: "city_profile" | "municipal_override";
+  communities_geojson: GeoJSON.FeatureCollection;
+  population_grid_geojson: GeoJSON.FeatureCollection;
+}
+
+export interface EarthImpactResponse {
+  return_period_years: number;
+  rain_mm: number;
+  data_source: "city_profile" | "municipal_override";
+  totals: {
+    total_communities: number;
+    exposed_communities: number;
+    exposed_households: number;
+    exposed_population: number;
+    vulnerable_elderly_pop: number;
+    basement_garages_at_risk: number;
+  };
+  total_grid_population: number;
+  by_return_period: Array<{
+    period_years: number;
+    exposed_communities: number;
+    exposed_households: number;
+    exposed_population: number;
+  }>;
+  communities: CommunityImpactItem[];
+  communities_geojson: GeoJSON.FeatureCollection;
+  population_grid_geojson: GeoJSON.FeatureCollection;
+}
+
+export interface GeeSyncResponse {
+  mode: string;
+  gee_enabled: boolean;
+  note: string;
+  datasets: string[];
+  communities_count: number;
+  pop_grid_cells: number;
+  total_population: number;
+  synced_at: string;
 }

@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -49,8 +49,16 @@ from app.services.ai_gateway import (
     run_ai_triage,
     test_ai_connection,
 )
+from app.services.earth_intel import (
+    compute_earth_impact,
+    earth_layers_summary,
+    reset_communities_override,
+    run_gee_sync,
+    validate_and_save_communities_override,
+)
 from app.services.events import event_broker
 from app.services.forensics import analyze_image_bytes
+from app.services.privacy import sanitize_photo_privacy
 from app.services.seeder import seed_city_demo_data
 from app.services.weather import fetch_live_weather
 from app.settings import (
@@ -78,7 +86,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Antiflood Workbench API",
-    version="0.2.0",
+    version="0.2.1",
     description="City-agnostic participatory urban flood AI workbench backend",
     lifespan=lifespan,
 )
@@ -224,7 +232,7 @@ def health_check():
     ai_cfg = load_runtime_ai_config()
     return {
         "status": "ok",
-        "version": "0.2.0",
+        "version": "0.2.1",
         "city_profile": city.id,
         "ai_provider": ai_cfg.provider,
         "gee_enabled": settings.gee_enabled,
@@ -237,7 +245,7 @@ async def stream_events():
 
     async def event_generator():
         try:
-            yield "event: connected\ndata: {\"status\":\"connected\",\"version\":\"0.2.0\"}\n\n"
+            yield "event: connected\ndata: {\"status\":\"connected\",\"version\":\"0.2.1\"}\n\n"
             while True:
                 try:
                     data = await asyncio.wait_for(queue.get(), timeout=20.0)
@@ -267,6 +275,67 @@ def get_city_config():
         "available_profiles": city.list_available_profiles(),
         "gee_enabled": settings.gee_enabled,
     }
+
+
+def _forensics_with_context(base: dict, privacy_meta: dict, city, latitude: float, longitude: float) -> dict:
+    merged = dict(base)
+    merged.update(privacy_meta)
+    comm = city.match_community(latitude, longitude)
+    if comm:
+        merged["community_id"] = comm.community_id
+        merged["community_name_en"] = comm.name_en
+        merged["community_name_zh"] = comm.name_zh
+    return merged
+
+
+@app.get("/api/earth/layers")
+def get_earth_layers():
+    return earth_layers_summary(get_city_profile())
+
+
+@app.get("/api/earth/impact")
+def get_earth_impact(
+    return_period: int = Query(default=20, ge=1, le=500),
+    rain_mm: float = Query(default=0.0, ge=0.0, le=500.0),
+    db: Session = Depends(get_db),
+):
+    city = get_city_profile()
+    pois = db.query(HazardPOI).filter(HazardPOI.city_id == city.id).all()
+    return compute_earth_impact(city, pois, return_period, rain_mm)
+
+
+@app.post("/api/earth/import-communities")
+async def import_communities(request: Request):
+    city = get_city_profile()
+    ctype = request.headers.get("content-type", "")
+    try:
+        if "multipart/form-data" in ctype:
+            form = await request.form()
+            upload = form.get("file")
+            if upload is None or not hasattr(upload, "read"):
+                raise HTTPException(status_code=422, detail="Missing GeoJSON file field 'file'.")
+            payload = json.loads((await upload.read()).decode("utf-8"))
+        else:
+            payload = await request.json()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid GeoJSON payload: {exc}") from exc
+    count = validate_and_save_communities_override(city, payload)
+    event_broker.publish("earth_updated", {"communities": count})
+    return {"status": "imported", "communities_count": count}
+
+
+@app.post("/api/earth/reset-communities")
+def reset_communities():
+    removed = reset_communities_override(get_city_profile())
+    event_broker.publish("earth_updated", {"reset": True})
+    return {"status": "reset", "override_removed": removed}
+
+
+@app.post("/api/earth/gee-sync")
+def gee_sync():
+    return run_gee_sync(get_city_profile())
 
 
 @app.get("/api/weather")
@@ -406,7 +475,6 @@ async def create_poi(
         if ext not in {".jpg", ".jpeg", ".png", ".webp"}:
             ext = ".jpg"
         saved_filename = f"{uuid4().hex}{ext}"
-        (settings.resolved_upload_dir / saved_filename).write_bytes(image_bytes)
 
     existing_hashes = [
         (row.id, row.photo_dhash)
@@ -415,6 +483,24 @@ async def create_poi(
         .all()
     ]
     forensics = analyze_image_bytes(image_bytes, existing_hashes)
+    privacy_meta: dict = {}
+    if image_bytes and saved_filename:
+        stored_bytes = image_bytes
+        if load_runtime_ai_config().privacy_blur_enabled:
+            try:
+                priv = sanitize_photo_privacy(image_bytes)
+                stored_bytes = priv.sanitized_bytes
+                image_bytes = priv.sanitized_bytes
+                image_mime = "image/jpeg"
+                privacy_meta = {
+                    "privacy_sanitized": True,
+                    "exif_stripped": priv.exif_stripped,
+                    "privacy_blurred_regions": priv.blurred_regions_count,
+                    "privacy_method": priv.method,
+                }
+            except Exception:
+                privacy_meta = {}
+        (settings.resolved_upload_dir / saved_filename).write_bytes(stored_bytes)
 
     # Spatial-temporal clustering (100m & 2h) for standard flood reports
     if clean_track == "standard_flood":
@@ -580,7 +666,7 @@ async def create_poi(
         exif_present=forensics.exif_present,
         duplicate_detected=bool(forensics.duplicate_poi_id),
         duplicate_poi_id=forensics.duplicate_poi_id,
-        forensics_json=json.dumps(forensics.to_dict()),
+        forensics_json=json.dumps(_forensics_with_context(forensics.to_dict(), privacy_meta, city, latitude, longitude)),
         summary_en=triage.summary_en,
         summary_zh=triage.summary_zh,
         recommended_action_en=triage.recommended_action_en,
@@ -787,6 +873,19 @@ def review_poi(
         raise HTTPException(status_code=404, detail="POI not found")
 
     current_version = poi.version or 1
+    if (
+        body.actor_role in {"field_verifier", "rescue_unit"}
+        and body.actor_zone_id
+        and poi.risk_zone_id
+        and body.actor_zone_id != poi.risk_zone_id
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                f"Geo-fence violation: this incident belongs to basin '{poi.risk_zone_id}', "
+                f"outside your assigned scope '{body.actor_zone_id}'."
+            ),
+        )
     if body.expected_version is not None and current_version != body.expected_version:
         raise HTTPException(
             status_code=409,
@@ -1138,6 +1237,7 @@ def get_ai_settings():
         supports_vision=cfg.supports_vision,
         api_key_configured=bool(cfg.api_key),
         api_key_masked=mask_api_key(cfg.api_key),
+        privacy_blur_enabled=cfg.privacy_blur_enabled,
         presets=AI_PROVIDER_PRESETS,
     )
 
@@ -1150,6 +1250,7 @@ def update_ai_settings(body: AISettingsUpdate):
         model=body.model,
         api_key=body.api_key,
         supports_vision=body.supports_vision,
+        privacy_blur_enabled=body.privacy_blur_enabled,
     )
     return AISettingsRead(
         provider=cfg.provider,
@@ -1158,6 +1259,7 @@ def update_ai_settings(body: AISettingsUpdate):
         supports_vision=cfg.supports_vision,
         api_key_configured=bool(cfg.api_key),
         api_key_masked=mask_api_key(cfg.api_key),
+        privacy_blur_enabled=cfg.privacy_blur_enabled,
         presets=AI_PROVIDER_PRESETS,
     )
 
