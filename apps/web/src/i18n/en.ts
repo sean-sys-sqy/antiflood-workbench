@@ -7,7 +7,7 @@ export const en = {
     subtitle: "Each layer provides a tailored interface, map perspective, and permission boundary for",
     switchRole: "Switch Role",
     baselineNote:
-      "v0.2.5 Earth Layers: HAND/TWI terrain, WorldPop population grid, and residential community polygons drive the exposure model; live GEE export is optional via services/gee-worker.",
+      "v0.2.6 Earth Layers: HAND/TWI terrain, WorldPop population grid, and residential community polygons drive the exposure model; live GEE export is optional via services/gee-worker.",
     tiers: {
       citizen: {
         badge: "Layer 1 · Public Safety",

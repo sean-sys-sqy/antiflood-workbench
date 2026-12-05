@@ -3644,7 +3644,7 @@ export function WorkbenchApp() {
                         className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
                       />
                       <textarea
-                        rows={4}
+                        rows={5}
                         value={govMsgEn}
                         onChange={(e) => setGovMsgEn(e.target.value)}
                         placeholder={t.fieldDock.advisoryMessagePlaceholder}
@@ -4198,10 +4198,12 @@ export function WorkbenchApp() {
       {/* Toast Notification */}
       {toast && (
         <div
-          className={`pointer-events-none fixed top-14 z-50 rounded-xl bg-slate-900 px-4 py-2 text-xs font-medium text-white shadow-2xl ${
+          className={`pointer-events-none fixed z-50 max-w-[min(460px,calc(100vw-32px))] truncate rounded-xl bg-slate-900 px-4 py-2 text-xs font-medium text-white shadow-2xl ${
             activeModule === "ibf"
-              ? "right-16"
-              : "left-1/2 -translate-x-1/2"
+              ? "right-3 top-14 md:right-[132px]"
+              : !isGov && activeModule === "incidents"
+              ? `${dockExpanded ? "bottom-[360px]" : "bottom-[58px]"} left-1/2 -translate-x-1/2`
+              : "bottom-5 left-1/2 -translate-x-1/2"
           }`}
         >
           {toast}
