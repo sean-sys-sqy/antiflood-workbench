@@ -481,7 +481,7 @@ export function FloodMap({
         type: "line",
         source: "communities-source",
         layout: { visibility: showCommRef.current ? "visible" : "none" },
-        paint: { "line-color": "#0f172a", "line-width": 1.6 },
+        paint: { "line-color": "#0f172a", "line-width": 2 },
       });
 
       // Native WebGL POI layers — locked in WebGL coordinates with zero pan lag or drag transition
@@ -736,11 +736,19 @@ export function FloodMap({
       }
       const queryLayers = [
         ...(map.getLayer("pois-circle") ? ["pois-circle"] : []),
-        ...(map.getLayer("communities-fill") ? ["communities-fill"] : []),
+        ...(map.getLayer("communities-fill") && showCommRef.current
+          ? ["communities-fill"]
+          : []),
       ];
       if (queryLayers.length === 0) return;
-      const hits = map.queryRenderedFeatures(e.point, { layers: queryLayers });
-      const top = hits[0];
+      const hitBox: [maplibregl.PointLike, maplibregl.PointLike] = [
+        [e.point.x - 4, e.point.y - 4],
+        [e.point.x + 4, e.point.y + 4],
+      ];
+      const hits = map.queryRenderedFeatures(hitBox, { layers: queryLayers });
+      const top =
+        hits.find((h) => h.layer.id === "pois-circle") ??
+        hits.find((h) => h.layer.id === "communities-fill");
       if (!top) return;
       if (top.layer.id === "pois-circle") {
         const poiId = top.properties?.id ? String(top.properties.id) : null;

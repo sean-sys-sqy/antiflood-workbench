@@ -302,7 +302,7 @@ export function CitizenReportModal({
                     value={contactPhone}
                     onChange={(e) => setContactPhone(e.target.value)}
                     placeholder={t.v02.sosPhonePlaceholder}
-                    className={`mt-1 w-full rounded-lg border px-3 py-1.5 text-sm focus:border-rose-500 focus:outline-none ${
+                    className={`mt-1 w-full rounded-lg border px-3 py-1.5 text-base focus:border-rose-500 focus:outline-none sm:text-sm ${
                       isDark
                         ? "border-rose-400/40 bg-slate-900 text-white placeholder:text-slate-400"
                         : "border-rose-300 bg-white text-slate-900 placeholder:text-slate-500"

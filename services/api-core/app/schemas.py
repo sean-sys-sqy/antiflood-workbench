@@ -48,7 +48,9 @@ class HazardPOIRead(BaseModel):
     reported_depth_cm: int
     status: str
     reporter_name: str
+    reporter_name_zh: str | None = None
     assigned_unit: str
+    assigned_unit_zh: str | None = None
     photo_url: str | None = None
     confirm_count: int
     receded_count: int
@@ -104,12 +106,15 @@ class AuditLogRead(BaseModel):
     id: str
     poi_id: str | None = None
     poi_title: str | None = None
+    poi_title_zh: str | None = None
     actor_role: str
     actor_name: str
+    actor_name_zh: str | None = None
     action: str
     from_status: str | None = None
     to_status: str | None = None
     note: str
+    note_zh: str | None = None
     created_at: datetime
 
 
@@ -154,6 +159,7 @@ class ResidentAdvisoryCreate(BaseModel):
     source_role: AdvisorySourceRole = "rescue_unit"
     audience: AdvisoryAudience = "citizens_and_field"
     issued_by_unit: str = Field(default="Emergency Rescue Unit", max_length=120)
+    issued_by_unit_zh: str | None = Field(default=None, max_length=120)
 
 
 class ResidentAdvisoryRead(BaseModel):
@@ -173,6 +179,7 @@ class ResidentAdvisoryRead(BaseModel):
     source_role: str
     audience: str
     issued_by_unit: str
+    issued_by_unit_zh: str | None = None
     created_at: datetime
 
 

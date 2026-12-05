@@ -52,7 +52,9 @@ import {
   buildCitizenDirectGuidance,
   formatFallbackReason,
   getPoiDesc,
+  getPoiReporter,
   getPoiTitle,
+  localizeAuditLog,
 } from "@/lib/geo";
 import { flushOfflineQueue, getOfflineQueue } from "@/lib/offlineQueue";
 import type {
@@ -1603,16 +1605,23 @@ export function WorkbenchApp() {
                 setCitizenNoticesOpen(false);
                 setHotlinesOpen((v) => !v);
               }}
-              className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 sm:gap-1.5 sm:px-3"
+              className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2 py-2 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 sm:gap-1.5 sm:px-3 sm:text-xs"
             >
               <PhoneCall className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              <span className="sm:hidden">{t.v021.mobileHotlinesShort}</span>
               <span className="hidden sm:inline">{t.citizen.hotlinesBtn}</span>
             </button>
           </div>
         </div>
 
         {toast && (
-          <div className="pointer-events-none fixed left-1/2 top-2.5 z-50 -translate-x-1/2 whitespace-nowrap rounded-xl bg-slate-900 px-4 py-1.5 text-xs font-medium text-white shadow-lg">
+          <div
+            className={`pointer-events-none fixed z-50 max-w-[calc(100vw-24px)] whitespace-nowrap rounded-xl bg-slate-900 px-4 py-1.5 text-xs font-medium text-white shadow-lg sm:bottom-[86px] sm:left-4 sm:right-auto sm:top-auto sm:translate-x-0 ${
+              detailOpen
+                ? "left-1/2 top-[104px] -translate-x-1/2"
+                : "bottom-[78px] left-1/2 -translate-x-1/2"
+            }`}
+          >
             {toast}
           </div>
         )}
@@ -1784,10 +1793,10 @@ export function WorkbenchApp() {
                 setGeofenceZoneId(nextZone);
                 setFocusZoneId(nextZone || null);
               }}
-              className="hidden max-w-[146px] shrink-0 rounded-lg border border-white/25 bg-slate-900/50 px-2 py-1 text-xs font-semibold text-white focus:outline-none md:block xl:max-w-[205px]"
+              className="hidden max-w-[164px] shrink-0 rounded-lg border border-white/25 bg-slate-900/50 px-2 py-1 text-xs font-semibold text-white focus:outline-none md:block xl:max-w-[205px]"
             >
               <option value="" className="text-slate-900">
-                {t.v021.geofenceLabel}: {t.v021.geofenceAll}
+                {t.v021.geofenceShort}: {t.v021.geofenceAll}
               </option>
               {cityConfig.risk_zones.features.map((f) => {
                 const zid = String(f.properties?.zone_id || "");
@@ -1813,7 +1822,7 @@ export function WorkbenchApp() {
                   sseConnected ? "bg-emerald-400" : "bg-amber-300"
                 }`}
               />
-              <span className="hidden xl:inline">
+              <span className="hidden lg:inline">
                 {sseConnected ? t.v02.liveSyncOn : t.v02.liveSyncReconnecting}
               </span>
             </span>
@@ -2066,7 +2075,7 @@ export function WorkbenchApp() {
                               <span>
                                 {t.bipad.sourcePrefix}:{" "}
                                 <strong className="font-medium text-slate-700">
-                                  {poi.reporter_name}
+                                  {getPoiReporter(poi, lang)}
                                 </strong>
                               </span>
                               <span>
@@ -2112,29 +2121,32 @@ export function WorkbenchApp() {
                   {t.workbench.auditEmpty}
                 </p>
               ) : (
-                auditLogs.map((log) => (
+                auditLogs.map((log) => {
+                  const locLog = localizeAuditLog(log, lang);
+                  return (
                   <div
                     key={log.id}
                     className="rounded-lg border border-slate-200 bg-white p-3 text-xs"
                   >
-                    <div className="flex items-center justify-between font-semibold text-slate-900">
+                    <div className="flex items-center justify-between gap-2 font-semibold text-slate-900">
                       <span>
-                        {log.actor_name} ({log.actor_role})
+                        {locLog.actor} ({locLog.role})
                       </span>
-                      <span className="font-mono text-[11px] text-slate-500 tabular-nums">
+                      <span className="shrink-0 font-mono text-[11px] text-slate-500 tabular-nums">
                         {new Date(log.created_at).toLocaleTimeString()}
                       </span>
                     </div>
-                    {log.poi_title && (
+                    {locLog.poiTitle && (
                       <div className={`mt-0.5 text-[11px] font-semibold ${brandAccentText}`}>
-                        {log.poi_title}
+                        {locLog.poiTitle}
                       </div>
                     )}
                     <div className="mt-1 text-[11px] text-slate-600">
-                      {log.note}
+                      {locLog.note}
                     </div>
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
           </aside>
@@ -2180,7 +2192,7 @@ export function WorkbenchApp() {
           {selectedCommunity && (
             <div
               className={`pointer-events-auto absolute right-3 z-30 w-[290px] rounded-xl border border-slate-200 bg-white p-3.5 text-slate-900 shadow-2xl xl:w-[300px] ${
-                activeModule === "ibf" ? "bottom-[148px]" : "bottom-14"
+                activeModule === "ibf" ? "bottom-5" : "bottom-14"
               }`}
             >
               <div className="flex items-start justify-between gap-2">
@@ -2875,7 +2887,7 @@ export function WorkbenchApp() {
                       ))}
                     </div>
 
-                    <div className="flex-1 p-3 text-xs text-slate-900">
+                    <div className="min-w-0 flex-1 p-2.5 text-xs text-slate-900 sm:p-3">
                       {ibfTab === "existing" && (
                         <div className="space-y-2">
                           <div>
@@ -2948,7 +2960,7 @@ export function WorkbenchApp() {
                                 <span className="truncate pr-2 font-medium text-slate-800">
                                   {lang === "zh" ? comm.name_zh : comm.name_en}
                                 </span>
-                                <span className="font-mono font-bold tabular-nums text-[#b91c1c]">
+                                <span className="shrink-0 font-mono font-bold tabular-nums text-[#b91c1c]">
                                   {comm.exposed_households.toLocaleString()}
                                 </span>
                               </button>
@@ -3047,28 +3059,30 @@ export function WorkbenchApp() {
               </div>
 
               {/* Top-Right Light Legend & Opacity */}
-              <div className="hud-scroll pointer-events-auto absolute right-3 top-[110px] z-20 hidden max-h-[calc(100%-255px)] w-[224px] flex-col gap-2 overflow-y-auto sm:flex">
-                <div className="rounded-xl border border-slate-200 bg-white/95 p-3 text-xs text-slate-900 shadow-lg">
-                  <div className="font-bold tracking-wide text-slate-900">
-                    {t.ibf.legendRiskScore}
+              <div className="hud-scroll pointer-events-auto absolute right-3 top-[110px] z-20 hidden max-h-[calc(100%-255px)] w-[216px] flex-col gap-2 overflow-y-auto sm:flex">
+                {!selectedCommunity && (
+                  <div className="rounded-xl border border-slate-200 bg-white/95 p-2.5 text-xs text-slate-900 shadow-lg">
+                    <div className="font-bold tracking-wide text-slate-900">
+                      {t.ibf.legendRiskScore}
+                    </div>
+                    <div className="mt-1.5 space-y-1">
+                      {RISK_TIER_META.map((tier) => (
+                        <div
+                          key={tier.key}
+                          className="flex items-center justify-between text-[11px]"
+                        >
+                          <span className="text-slate-700">
+                            {t.riskTiers[tier.key]} ({tier.range})
+                          </span>
+                          <span
+                            className="h-2.5 w-2.5 rounded-full"
+                            style={{ backgroundColor: tier.color }}
+                          />
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                  <div className="mt-2 space-y-1.5">
-                    {RISK_TIER_META.map((tier) => (
-                      <div
-                        key={tier.key}
-                        className="flex items-center justify-between text-[11px]"
-                      >
-                        <span className="text-slate-700">
-                          {t.riskTiers[tier.key]} ({tier.range})
-                        </span>
-                        <span
-                          className="h-2.5 w-2.5 rounded-full"
-                          style={{ backgroundColor: tier.color }}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                )}
 
                 <div className="rounded-xl border border-slate-200 bg-white/95 p-3 text-xs text-slate-900 shadow-lg">
                   <div className="font-bold tracking-wide text-slate-900">
@@ -3137,7 +3151,7 @@ export function WorkbenchApp() {
 
               {/* 7-Day Forecast Timeline Scrubber (Unified Light Style) */}
               {dailyForecast.length > 0 && (
-                <div className="pointer-events-auto absolute bottom-8 left-1/2 z-20 hidden w-[min(620px,calc(100%-32px))] -translate-x-1/2 rounded-xl border border-slate-200 bg-white/95 px-3 py-2 text-slate-900 shadow-xl sm:block">
+                <div className="pointer-events-auto absolute bottom-5 left-3 z-20 hidden w-[min(590px,calc(100%-324px))] rounded-xl border border-slate-200 bg-white/95 px-3 py-2 text-slate-900 shadow-xl sm:block">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="font-bold text-slate-900">
                       {t.ibf.timelineTitle}
@@ -3407,6 +3421,8 @@ export function WorkbenchApp() {
                   <div className="mt-auto flex items-center justify-between border-t border-slate-200 pt-3">
                     <button
                       type="button"
+                      aria-label={t.v021.prevStepAria}
+                      title={t.v021.prevStepAria}
                       onClick={() =>
                         setStoryStepIndex((i) =>
                           i === 0 ? storySteps.length - 1 : i - 1
@@ -3434,6 +3450,8 @@ export function WorkbenchApp() {
                     </div>
                     <button
                       type="button"
+                      aria-label={t.v021.nextStepAria}
+                      title={t.v021.nextStepAria}
                       onClick={() =>
                         setStoryStepIndex((i) => (i + 1) % storySteps.length)
                       }
@@ -3502,9 +3520,9 @@ export function WorkbenchApp() {
 
           {/* ==================== MODULE: GOVERNANCE ANNOUNCEMENTS STUDIO (AI Draft + Publish) ==================== */}
           {activeModule === "announcements" && isGov && (
-            <div className="hud-scroll absolute inset-0 z-40 overflow-y-auto bg-[#f3f4f6] p-3 text-slate-900 md:p-4">
+            <div className="hud-scroll absolute inset-0 z-40 overflow-y-auto bg-[#f3f4f6] p-2.5 text-slate-900 md:p-3">
               <div className="mx-auto grid max-w-6xl items-start gap-4 lg:grid-cols-12">
-                <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-6">
+                <section className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm lg:col-span-6">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-2">
@@ -3533,7 +3551,7 @@ export function WorkbenchApp() {
                   </div>
 
                   {govDraftMeta && (
-                    <div className="mt-2 rounded-lg bg-amber-50 px-3 py-1 text-[11px] font-semibold text-[#92400e]">
+                    <div className="mt-1.5 rounded-lg bg-amber-50 px-3 py-1 text-[11px] font-semibold text-[#92400e]">
                       {t.v021.aiDraftPrefix}: {govDraftMeta.provider}/{govDraftMeta.model}
                       {govDraftMeta.fallback_reason
                         ? ` (${formatFallbackReason(govDraftMeta.fallback_reason, lang)})`
@@ -3543,9 +3561,9 @@ export function WorkbenchApp() {
 
                   <form
                     onSubmit={handlePublishGovAnnouncement}
-                    className="mt-2.5 space-y-2.5"
+                    className="mt-2 space-y-2"
                   >
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <div>
                         <label className="block text-xs font-bold text-slate-800">
                           {t.fieldDock.targetZoneLabel}
@@ -3553,7 +3571,7 @@ export function WorkbenchApp() {
                         <select
                           value={govZoneId}
                           onChange={(e) => setGovZoneId(e.target.value)}
-                          className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-base text-slate-900 md:text-xs"
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1 text-base text-slate-900 md:text-xs"
                         >
                           <option value="">{t.fieldDock.citywideOption}</option>
                           {cityConfig.risk_zones.features.map((f) => {
@@ -3585,7 +3603,7 @@ export function WorkbenchApp() {
                           value={govUnitName}
                           onChange={(e) => setGovUnitName(e.target.value)}
                           placeholder={t.v021.defaultGovUnit}
-                          className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
                         />
                       </div>
                     </div>
@@ -3614,7 +3632,7 @@ export function WorkbenchApp() {
                       </div>
                     </div>
 
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-2">
                       <div className="text-xs font-bold text-[#164e87]">
                         {t.govAnnouncements.enSection}
                       </div>
@@ -3623,18 +3641,18 @@ export function WorkbenchApp() {
                         value={govTitleEn}
                         onChange={(e) => setGovTitleEn(e.target.value)}
                         placeholder={t.fieldDock.advisoryTitlePlaceholder}
-                        className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
                       />
                       <textarea
-                        rows={3}
+                        rows={4}
                         value={govMsgEn}
                         onChange={(e) => setGovMsgEn(e.target.value)}
                         placeholder={t.fieldDock.advisoryMessagePlaceholder}
-                        className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1 text-base leading-snug text-slate-900 placeholder:text-slate-500 md:text-xs"
                       />
                     </div>
 
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-2">
                       <div className="text-xs font-bold text-[#164e87]">
                         {t.govAnnouncements.zhSection}
                       </div>
@@ -3643,14 +3661,14 @@ export function WorkbenchApp() {
                         value={govTitleZh}
                         onChange={(e) => setGovTitleZh(e.target.value)}
                         placeholder="请输入中文公告标题（可由 AI 一键生成后修改）"
-                        className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
                       />
                       <textarea
-                        rows={3}
+                        rows={4}
                         value={govMsgZh}
                         onChange={(e) => setGovMsgZh(e.target.value)}
                         placeholder="请输入中文避险与调度正文..."
-                        className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 placeholder:text-slate-500 md:text-xs"
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1 text-base leading-snug text-slate-900 placeholder:text-slate-500 md:text-xs"
                       />
                     </div>
 
@@ -4179,7 +4197,13 @@ export function WorkbenchApp() {
 
       {/* Toast Notification */}
       {toast && (
-        <div className="pointer-events-none fixed left-1/2 top-14 z-50 -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-medium text-white shadow-2xl">
+        <div
+          className={`pointer-events-none fixed top-14 z-50 rounded-xl bg-slate-900 px-4 py-2 text-xs font-medium text-white shadow-2xl ${
+            activeModule === "ibf"
+              ? "right-16"
+              : "left-1/2 -translate-x-1/2"
+          }`}
+        >
           {toast}
         </div>
       )}

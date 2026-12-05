@@ -7,7 +7,7 @@ export const zh = {
     subtitle: "不同身份对应独立的视觉工作台、地理视角与操作权限边界 · 当前示范城市：",
     switchRole: "切换身份",
     baselineNote:
-      "v0.2.4 地球智能图层：HAND/TWI 地形、WorldPop 人口栅格与小区面要素共同驱动暴露评估；可通过 services/gee-worker 可选接入 GEE 在线导出。",
+      "v0.2.5 地球智能图层：HAND/TWI 地形、WorldPop 人口栅格与小区面要素共同驱动暴露评估；可通过 services/gee-worker 可选接入 GEE 在线导出。",
     tiers: {
       citizen: {
         badge: "第一层 · 公众安全伴侣",
@@ -256,16 +256,16 @@ export const zh = {
     resetting: "重置中...",
   },
   fieldDock: {
-    verifierTitle: "AI 初筛分级与现场核验工作区",
-    rescueTitle: "应急救援工单、高风险区监控与居民通告中心",
+    verifierTitle: "AI 核验工作区",
+    rescueTitle: "应急救援与广播中心",
     expandDock: "展开工单区",
     collapseDock: "收起工单区",
     aiTabs: {
-      flagged: "AI 存疑 / 疑似伪造",
-      pendingScreened: "AI 初筛待复核",
-      active: "已核实 / 处置中",
-      closed: "已排险 / 已驳回",
-      all: "全部工单",
+      flagged: "AI 存疑",
+      pendingScreened: "AI 待核验",
+      active: "已核实",
+      closed: "已办结",
+      all: "全部",
     },
     aiVerdicts: {
       duplicate_suspected: "AI 预警 · 疑似旧图重传/伪造",
@@ -314,7 +314,7 @@ export const zh = {
     prefillTemplateBody: "当前区域正在开展强排与抢险作业，请行人及低底盘车辆绕行下穿匝道，地库车主注意及时挪车。",
     prefillTemplateTitleZh: "内涝积水绕行提醒：",
     prefillTemplateBodyZh: "当前区域正在开展强排与抢险作业，请行人及低底盘车辆绕行下穿匝道，地库车主注意及时挪车。",
-    verifierBroadcastTab: "区域广播收发",
+    verifierBroadcastTab: "区域广播",
     verifierBroadcastTitle: "发布区域安全广播（同步通知周边市民、救援队与核验员）",
     incomingBannerLabel: "收到实时广播",
     aiDraftShort: "AI 一键草拟",
@@ -339,7 +339,7 @@ export const zh = {
     trackSos: "SOS 紧急求救",
     sosHint: "车辆熄火被困、地库倒灌或老人/孩童被困？直连最高优先级应急救援通道并自动广播险情（联系电话严格脱敏，不对公众公开）。",
     sosPhoneLabel: "紧急联系电话（现场端脱敏显示）",
-    sosPhonePlaceholder: "例如：13800135678（公民端地图绝对隐藏）",
+    sosPhonePlaceholder: "例如：13800135678",
     sosBadge: "SOS 紧急救援",
     clusterBadgePrefix: "合并 ",
     clusterBadgeSuffix: " 次上报",
@@ -420,5 +420,9 @@ export const zh = {
     alreadyTriagedNote: "当前状态下您的角色暂无待执行动作，可查看取证详情或切换身份。",
     mobileReportShort: "上报",
     mobileFloodsShort: "积水",
+    mobileHotlinesShort: "热线",
+    geofenceShort: "辖区",
+    prevStepAria: "上一步",
+    nextStepAria: "下一步",
   },
 } as const;

@@ -22,7 +22,7 @@ import {
 import { useI18n } from "@/i18n/context";
 import { en as enDict } from "@/i18n/en";
 import { zh as zhDict } from "@/i18n/zh";
-import { getPoiDesc, getPoiTitle } from "@/lib/geo";
+import { getAdvisoryUnit, getPoiDesc, getPoiTitle, getPoiUnit } from "@/lib/geo";
 import type {
   AdvisoryAudience,
   AdvisoryDraftResponse,
@@ -349,13 +349,17 @@ export function FieldWorkOrderDock({
               <LifeBuoy className="h-3.5 w-3.5 text-white" />
             )}
           </div>
-          <span className="hidden truncate text-xs font-bold tracking-tight lg:inline lg:max-w-[290px]">
+          <span
+            title={isVerifier ? t.fieldDock.verifierTitle : t.fieldDock.rescueTitle}
+            className="hidden truncate text-xs font-bold tracking-tight xl:inline xl:max-w-[190px]"
+          >
             {isVerifier ? t.fieldDock.verifierTitle : t.fieldDock.rescueTitle}
           </span>
         </div>
 
-        {/* Mode-specific Tabs inside Partition Bar */}
-        <div className="flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-1.5 overflow-x-auto">
+        {/* Mode-specific Tabs inside Partition Bar (justify-start prevents left-edge scroll clipping) */}
+        <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-1.5">
+        <div className="flex min-w-0 flex-nowrap items-center justify-start gap-1 overflow-x-auto">
           {isVerifier ? (
             <>
               {(
@@ -482,26 +486,27 @@ export function FieldWorkOrderDock({
               })}
             </>
           )}
+        </div>
 
-          <button
-            type="button"
-            onClick={() => setExpanded((v) => !v)}
-            className="ml-1 shrink-0 whitespace-nowrap flex items-center gap-1 rounded-lg bg-[#083344] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0e7490]"
-          >
-            {expanded ? (
-              <>
-                <ChevronDown className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">
-                  {t.fieldDock.collapseDock}
-                </span>
-              </>
-            ) : (
-              <>
-                <ChevronUp className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{t.fieldDock.expandDock}</span>
-              </>
-            )}
-          </button>
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="ml-1 shrink-0 whitespace-nowrap flex items-center gap-1 rounded-lg bg-[#083344] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0e7490]"
+        >
+          {expanded ? (
+            <>
+              <ChevronDown className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">
+                {t.fieldDock.collapseDock}
+              </span>
+            </>
+          ) : (
+            <>
+              <ChevronUp className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t.fieldDock.expandDock}</span>
+            </>
+          )}
+        </button>
         </div>
       </div>
 
@@ -731,7 +736,7 @@ export function FieldWorkOrderDock({
                               <>
                                 <span>·</span>
                                 <span className="font-semibold text-[#0c4a6e]">
-                                  {poi.assigned_unit}
+                                  {getPoiUnit(poi, lang)}
                                 </span>
                               </>
                             )}
@@ -1127,13 +1132,13 @@ export function FieldWorkOrderDock({
                                 ? adv.zone_name_zh
                                 : adv.zone_name_en
                               : t.fieldDock.citywideOption}{" "}
-                            · {adv.issued_by_unit}
+                            · {getAdvisoryUnit(adv, lang)}
                           </span>
                         </div>
                         <h4 className="mt-1.5 text-xs font-bold text-slate-900">
                           {dispTitle}
                         </h4>
-                        <p className="mt-0.5 text-xs text-slate-600">
+                        <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
                           {dispMsg}
                         </p>
                       </div>

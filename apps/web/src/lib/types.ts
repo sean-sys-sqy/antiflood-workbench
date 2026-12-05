@@ -166,7 +166,9 @@ export interface HazardPOI {
   reported_depth_cm: number;
   status: POIStatus;
   reporter_name: string;
+  reporter_name_zh?: string | null;
   assigned_unit: string;
+  assigned_unit_zh?: string | null;
   photo_url: string | null;
   confirm_count: number;
   receded_count: number;
@@ -192,12 +194,15 @@ export interface AuditLogItem {
   id: string;
   poi_id: string | null;
   poi_title: string | null;
+  poi_title_zh?: string | null;
   actor_role: string;
   actor_name: string;
+  actor_name_zh?: string | null;
   action: string;
   from_status: string | null;
   to_status: string | null;
   note: string;
+  note_zh?: string | null;
   created_at: string;
 }
 
@@ -257,6 +262,7 @@ export interface ResidentAdvisory {
   source_role: AdvisorySourceRole;
   audience: AdvisoryAudience;
   issued_by_unit: string;
+  issued_by_unit_zh?: string | null;
   created_at: string;
 }
 

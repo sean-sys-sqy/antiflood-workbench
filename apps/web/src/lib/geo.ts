@@ -1,4 +1,4 @@
-import type { HazardPOI } from "./types";
+import type { AuditLogItem, HazardPOI, ResidentAdvisory } from "./types";
 
 export function haversineMeters(
   lat1: number,
@@ -31,6 +31,69 @@ export function getPoiDesc(
   lang: "en" | "zh"
 ): string {
   return lang === "zh" ? poi.description_zh || poi.description : poi.description;
+}
+
+export function getPoiReporter(
+  poi: Pick<HazardPOI, "reporter_name" | "reporter_name_zh">,
+  lang: "en" | "zh"
+): string {
+  return lang === "zh" ? poi.reporter_name_zh || poi.reporter_name : poi.reporter_name;
+}
+
+export function getPoiUnit(
+  poi: Pick<HazardPOI, "assigned_unit" | "assigned_unit_zh">,
+  lang: "en" | "zh"
+): string {
+  return lang === "zh" ? poi.assigned_unit_zh || poi.assigned_unit : poi.assigned_unit;
+}
+
+export function getAdvisoryUnit(
+  adv: Pick<ResidentAdvisory, "issued_by_unit" | "issued_by_unit_zh">,
+  lang: "en" | "zh"
+): string {
+  if (lang !== "zh") return adv.issued_by_unit;
+  if (adv.issued_by_unit_zh) return adv.issued_by_unit_zh;
+  const fallbackMap: Record<string, string> = {
+    "Emergency Rescue Unit": "应急排水救援队",
+    "Flood Command Center": "城市防汛应急指挥中心",
+    "Municipal Flood Command Center": "市防汛应急指挥中心",
+    "AI Verifier Auto-Broadcast": "AI 核实自动广播",
+  };
+  return fallbackMap[adv.issued_by_unit] || adv.issued_by_unit;
+}
+
+export function localizeActorRole(role: string, lang: "en" | "zh"): string {
+  if (lang !== "zh") return role;
+  const map: Record<string, string> = {
+    system_seed: "系统初始化",
+    citizen: "市民上报",
+    field_verifier: "现场核验员",
+    rescue_unit: "应急救援队",
+    command_admin: "防汛指挥部",
+    governance: "政府指挥端",
+    ai_triage: "AI 智能分诊",
+  };
+  return map[role] || role;
+}
+
+export function localizeAuditLog(
+  log: AuditLogItem,
+  lang: "en" | "zh"
+): { actor: string; role: string; poiTitle: string | null; note: string } {
+  if (lang !== "zh") {
+    return {
+      actor: log.actor_name,
+      role: log.actor_role,
+      poiTitle: log.poi_title,
+      note: log.note,
+    };
+  }
+  return {
+    actor: log.actor_name_zh || log.actor_name,
+    role: localizeActorRole(log.actor_role, "zh"),
+    poiTitle: log.poi_title_zh || log.poi_title,
+    note: log.note_zh || log.note,
+  };
 }
 
 export function formatFallbackReason(

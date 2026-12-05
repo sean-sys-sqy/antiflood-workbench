@@ -29,7 +29,9 @@ class HazardPOI(Base):
     reported_depth_cm: Mapped[int] = mapped_column(Integer, default=20)
     status: Mapped[str] = mapped_column(String(32), default="pending_review", index=True)
     reporter_name: Mapped[str] = mapped_column(String(100), default="Anonymous Citizen")
+    reporter_name_zh: Mapped[str | None] = mapped_column(String(100), nullable=True)
     assigned_unit: Mapped[str] = mapped_column(String(120), default="")
+    assigned_unit_zh: Mapped[str | None] = mapped_column(String(120), nullable=True)
     photo_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
     photo_dhash: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     confirm_count: Mapped[int] = mapped_column(Integer, default=1)
@@ -130,10 +132,12 @@ class AuditLog(Base):
     )
     actor_role: Mapped[str] = mapped_column(String(64))
     actor_name: Mapped[str] = mapped_column(String(100))
+    actor_name_zh: Mapped[str | None] = mapped_column(String(100), nullable=True)
     action: Mapped[str] = mapped_column(String(64))
     from_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
     to_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
     note: Mapped[str] = mapped_column(Text, default="")
+    note_zh: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     poi: Mapped[HazardPOI | None] = relationship("HazardPOI", back_populates="audit_logs")
@@ -158,6 +162,7 @@ class ResidentAdvisory(Base):
     source_role: Mapped[str] = mapped_column(String(32), default="rescue_unit")
     audience: Mapped[str] = mapped_column(String(32), default="citizens_and_field")
     issued_by_unit: Mapped[str] = mapped_column(String(120), default="Emergency Rescue Unit")
+    issued_by_unit_zh: Mapped[str | None] = mapped_column(String(120), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

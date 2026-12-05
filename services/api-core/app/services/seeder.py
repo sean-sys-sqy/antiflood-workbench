@@ -49,7 +49,9 @@ def seed_city_demo_data(db: Session, city: CityProfile, force_reset: bool = Fals
                 reported_depth_cm=depth,
                 status=str(item.get("status", "verified")),
                 reporter_name=str(item.get("reporter_name", "Demo Citizen")),
+                reporter_name_zh=str(item["reporter_name_zh"]) if item.get("reporter_name_zh") else None,
                 assigned_unit=str(item.get("assigned_unit", "")),
+                assigned_unit_zh=str(item["assigned_unit_zh"]) if item.get("assigned_unit_zh") else None,
                 confirm_count=int(item.get("confirm_count", 1)),
                 receded_count=int(item.get("receded_count", 0)),
                 risk_zone_id=zone.zone_id if zone else None,
@@ -102,10 +104,12 @@ def seed_city_demo_data(db: Session, city: CityProfile, force_reset: bool = Fals
                     poi_id=poi.id,
                     actor_role="system_seed",
                     actor_name="City Profile Loader",
+                    actor_name_zh="城市配置加载器",
                     action="seed_demo_poi",
                     from_status=None,
                     to_status=poi.status,
                     note=f"Loaded sample POI from profile '{city.id}'.",
+                    note_zh=f"已从城市配置包「{city.id}」初始化演示积水点位。",
                 )
             )
             created += 1
@@ -152,6 +156,7 @@ def seed_city_demo_data(db: Session, city: CityProfile, force_reset: bool = Fals
                 source_role="governance",
                 audience="all",
                 issued_by_unit="Flood Command Center",
+                issued_by_unit_zh="城市防汛应急指挥中心",
             )
         )
 
@@ -181,6 +186,7 @@ def seed_city_demo_data(db: Session, city: CityProfile, force_reset: bool = Fals
                 source_role="rescue_unit",
                 audience="citizens_and_field",
                 issued_by_unit="Emergency Rescue Unit",
+                issued_by_unit_zh="应急排水救援队",
             )
         )
 

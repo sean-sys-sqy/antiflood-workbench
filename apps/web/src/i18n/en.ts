@@ -7,7 +7,7 @@ export const en = {
     subtitle: "Each layer provides a tailored interface, map perspective, and permission boundary for",
     switchRole: "Switch Role",
     baselineNote:
-      "v0.2.4 Earth Layers: HAND/TWI terrain, WorldPop population grid, and residential community polygons drive the exposure model; live GEE export is optional via services/gee-worker.",
+      "v0.2.5 Earth Layers: HAND/TWI terrain, WorldPop population grid, and residential community polygons drive the exposure model; live GEE export is optional via services/gee-worker.",
     tiers: {
       citizen: {
         badge: "Layer 1 · Public Safety",
@@ -256,16 +256,16 @@ export const en = {
     resetting: "Resetting...",
   },
   fieldDock: {
-    verifierTitle: "AI Pre-Screening & Field Verification Desk",
-    rescueTitle: "Emergency Rescue Dispatch & Resident Alert Desk",
+    verifierTitle: "AI Triage Desk",
+    rescueTitle: "Rescue Dispatch Desk",
     expandDock: "Expand Dock",
     collapseDock: "Minimize Dock",
     aiTabs: {
-      flagged: "AI Flagged / Suspect",
-      pendingScreened: "AI Screened · Pending",
-      active: "Verified / Active",
-      closed: "Resolved / Rejected",
-      all: "All Reports",
+      flagged: "AI Flagged",
+      pendingScreened: "AI Pending",
+      active: "Active",
+      closed: "Closed",
+      all: "All",
     },
     aiVerdicts: {
       duplicate_suspected: "AI Suspect · Recycled/Forged",
@@ -314,7 +314,7 @@ export const en = {
     prefillTemplateBody: "Active flood rescue operations underway. Avoid low-clearance underpasses and relocate vehicles away from submerged curbs.",
     prefillTemplateTitleZh: "内涝积水绕行提醒：",
     prefillTemplateBodyZh: "当前区域正在开展强排与抢险作业，请行人及低底盘车辆绕行下穿匝道，地库车主注意及时挪车。",
-    verifierBroadcastTab: "Regional Broadcast",
+    verifierBroadcastTab: "Broadcast",
     verifierBroadcastTitle: "Issue Safety Broadcast (To Citizens, Rescue & Field Teams)",
     incomingBannerLabel: "Incoming Broadcast",
     aiDraftShort: "AI Draft",
@@ -339,7 +339,7 @@ export const en = {
     trackSos: "SOS Emergency Rescue",
     sosHint: "Trapped vehicle, basement inundation, or elderly person stranded? Routes directly to priority emergency rescue dispatch & triggers an immediate safety broadcast.",
     sosPhoneLabel: "Emergency Contact Phone (Masked on Field Dispatch)",
-    sosPhonePlaceholder: "e.g., 13800135678 (strictly hidden from public map)",
+    sosPhonePlaceholder: "e.g., 13800135678",
     sosBadge: "SOS EMERGENCY",
     clusterBadgePrefix: "×",
     clusterBadgeSuffix: "reports",
@@ -420,5 +420,9 @@ export const en = {
     alreadyTriagedNote: "No pending triage/dispatch actions for your current role in this status.",
     mobileReportShort: "Report",
     mobileFloodsShort: "Floods",
+    mobileHotlinesShort: "Hotlines",
+    geofenceShort: "Scope",
+    prevStepAria: "Previous narrative step",
+    nextStepAria: "Next narrative step",
   },
 } as const;

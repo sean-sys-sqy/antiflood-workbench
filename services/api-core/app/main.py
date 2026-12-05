@@ -86,7 +86,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Antiflood Workbench API",
-    version="0.2.4",
+    version="0.2.5",
     description="City-agnostic participatory urban flood AI workbench backend",
     lifespan=lifespan,
 )
@@ -205,7 +205,9 @@ def _serialize_poi(
         reported_depth_cm=poi.reported_depth_cm,
         status=poi.status,
         reporter_name=poi.reporter_name,
+        reporter_name_zh=getattr(poi, "reporter_name_zh", None),
         assigned_unit=poi.assigned_unit,
+        assigned_unit_zh=getattr(poi, "assigned_unit_zh", None),
         photo_url=f"/uploads/{poi.photo_filename}" if poi.photo_filename else None,
         confirm_count=poi.confirm_count,
         receded_count=poi.receded_count,
@@ -234,7 +236,7 @@ def health_check():
     ai_cfg = load_runtime_ai_config()
     return {
         "status": "ok",
-        "version": "0.2.4",
+        "version": "0.2.5",
         "city_profile": city.id,
         "ai_provider": ai_cfg.provider,
         "gee_enabled": settings.gee_enabled,
@@ -247,7 +249,7 @@ async def stream_events():
 
     async def event_generator():
         try:
-            yield "event: connected\ndata: {\"status\":\"connected\",\"version\":\"0.2.4\"}\n\n"
+            yield "event: connected\ndata: {\"status\":\"connected\",\"version\":\"0.2.5\"}\n\n"
             while True:
                 try:
                     data = await asyncio.wait_for(queue.get(), timeout=20.0)
@@ -1071,12 +1073,15 @@ def list_audit_logs(limit: int = Query(default=50, ge=1, le=200), db: Session = 
             id=log.id,
             poi_id=log.poi_id,
             poi_title=log.poi.title if log.poi else None,
+            poi_title_zh=getattr(log.poi, "title_zh", None) if log.poi else None,
             actor_role=log.actor_role,
             actor_name=log.actor_name,
+            actor_name_zh=getattr(log, "actor_name_zh", None),
             action=log.action,
             from_status=log.from_status,
             to_status=log.to_status,
             note=log.note,
+            note_zh=getattr(log, "note_zh", None),
             created_at=log.created_at,
         )
         for log in logs
@@ -1105,6 +1110,7 @@ def _serialize_advisory(item: ResidentAdvisory) -> ResidentAdvisoryRead:
         source_role=item.source_role or "rescue_unit",
         audience=item.audience or "citizens_and_field",
         issued_by_unit=item.issued_by_unit,
+        issued_by_unit_zh=getattr(item, "issued_by_unit_zh", None),
         created_at=item.created_at,
     )
 
