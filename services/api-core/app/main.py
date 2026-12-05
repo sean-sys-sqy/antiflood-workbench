@@ -86,7 +86,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="Antiflood Workbench API",
-    version="0.2.6",
+    version="0.2.7",
     description="City-agnostic participatory urban flood AI workbench backend",
     lifespan=lifespan,
 )
@@ -236,7 +236,7 @@ def health_check():
     ai_cfg = load_runtime_ai_config()
     return {
         "status": "ok",
-        "version": "0.2.6",
+        "version": "0.2.7",
         "city_profile": city.id,
         "ai_provider": ai_cfg.provider,
         "gee_enabled": settings.gee_enabled,
@@ -249,7 +249,7 @@ async def stream_events():
 
     async def event_generator():
         try:
-            yield "event: connected\ndata: {\"status\":\"connected\",\"version\":\"0.2.6\"}\n\n"
+            yield "event: connected\ndata: {\"status\":\"connected\",\"version\":\"0.2.7\"}\n\n"
             while True:
                 try:
                     data = await asyncio.wait_for(queue.get(), timeout=20.0)

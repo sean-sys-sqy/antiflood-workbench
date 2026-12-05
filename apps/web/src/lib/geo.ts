@@ -72,6 +72,7 @@ export function localizeActorRole(role: string, lang: "en" | "zh"): string {
     command_admin: "防汛指挥部",
     governance: "政府指挥端",
     ai_triage: "AI 智能分诊",
+    ai_auto: "AI 自动广播",
   };
   return map[role] || role;
 }
@@ -88,8 +89,12 @@ export function localizeAuditLog(
       note: log.note,
     };
   }
+  const actorMap: Record<string, string> = {
+    "AI Broadcast Engine": "AI 自动广播引擎",
+    "City Profile Loader": "城市配置加载器",
+  };
   return {
-    actor: log.actor_name_zh || log.actor_name,
+    actor: log.actor_name_zh || actorMap[log.actor_name] || log.actor_name,
     role: localizeActorRole(log.actor_role, "zh"),
     poiTitle: log.poi_title_zh || log.poi_title,
     note: log.note_zh || log.note,

@@ -7,7 +7,7 @@ export const zh = {
     subtitle: "不同身份对应独立的视觉工作台、地理视角与操作权限边界 · 当前示范城市：",
     switchRole: "切换身份",
     baselineNote:
-      "v0.2.6 地球智能图层：HAND/TWI 地形、WorldPop 人口栅格与小区面要素共同驱动暴露评估；可通过 services/gee-worker 可选接入 GEE 在线导出。",
+      "v0.2.7 地球智能图层：HAND/TWI 地形、WorldPop 人口栅格与小区面要素共同驱动暴露评估；可通过 services/gee-worker 可选接入 GEE 在线导出。",
     tiers: {
       citizen: {
         badge: "第一层 · 公众安全伴侣",
@@ -272,7 +272,7 @@ export const zh = {
       low_confidence: "AI 预警 · 可信度偏低",
       suspected_fake: "AI 预警 · 气象/水深矛盾",
       needs_review: "AI 存疑 · 需现场二次核查",
-      likely_authentic: "AI 初筛可信 · 待现场确认",
+      likely_authentic: "AI 初筛可信",
     },
     quickVerify: "核实并公开",
     quickReject: "驳回 / 标记不实",

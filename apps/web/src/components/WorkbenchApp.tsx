@@ -2459,7 +2459,7 @@ export function WorkbenchApp() {
                       <h3 className="mt-1 text-sm font-bold text-slate-900">
                         {getPoiTitle(selectedPoi, lang)}
                       </h3>
-                      <p className="mt-0.5 line-clamp-2 text-xs text-slate-600">
+                      <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-slate-600">
                         {getPoiDesc(selectedPoi, lang) || "—"}
                       </p>
                     </div>
@@ -2623,7 +2623,7 @@ export function WorkbenchApp() {
                             ? selectedPoi.verification.summary_zh
                             : selectedPoi.verification.summary_en}
                         </p>
-                        <p className="font-semibold text-[#164e87]">
+                        <p className="font-semibold leading-relaxed text-[#164e87]">
                           {lang === "zh"
                             ? selectedPoi.verification.recommended_action_zh
                             : selectedPoi.verification.recommended_action_en}
@@ -2781,8 +2781,8 @@ export function WorkbenchApp() {
                             </div>
                           </>
                         ) : (
-                          <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
-                            <span>{t.v021.alreadyTriagedNote}</span>
+                          <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
+                            <span className="leading-relaxed">{t.v021.alreadyTriagedNote}</span>
                             <span
                               className={`shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-semibold ${
                                 LIGHT_STATUS_BADGE[selectedPoi.status]
@@ -4198,11 +4198,13 @@ export function WorkbenchApp() {
       {/* Toast Notification */}
       {toast && (
         <div
-          className={`pointer-events-none fixed z-50 max-w-[min(460px,calc(100vw-32px))] truncate rounded-xl bg-slate-900 px-4 py-2 text-xs font-medium text-white shadow-2xl ${
+          className={`pointer-events-none fixed z-50 max-w-[min(440px,calc(100vw-32px))] truncate rounded-xl bg-slate-900 px-4 py-2 text-xs font-medium text-white shadow-2xl ${
             activeModule === "ibf"
               ? "right-3 top-14 md:right-[132px]"
               : !isGov && activeModule === "incidents"
-              ? `${dockExpanded ? "bottom-[360px]" : "bottom-[58px]"} left-1/2 -translate-x-1/2`
+              ? detailOpen
+                ? "bottom-[120px] left-4"
+                : `${dockExpanded ? "bottom-[360px]" : "bottom-[58px]"} left-1/2 -translate-x-1/2`
               : "bottom-5 left-1/2 -translate-x-1/2"
           }`}
         >
